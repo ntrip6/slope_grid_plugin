@@ -1,0 +1,6 @@
+[general]
+name=Slope-Grid Layout
+description=Generate slope-compensated surface grids from an A-B baseline with DEM/LiDAR, GNSS, or manual Z elevation fallback and auto-GeoPackage export.
+version=0.2.0
+author=Custom
+qfieldMinimumVersion=4.0
