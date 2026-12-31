@@ -1,37 +1,48 @@
 <svg xmlns="http://www.w3.org/2000/svg"
-     width="48"
-     height="48"
-     viewBox="0 0 48 48">
-  <!-- Outer ring and dark badge help it stand out on either background. -->
+     width="48" height="48" viewBox="0 0 48 48">
+  <!-- Dark badge keeps the white design legible on light backgrounds. -->
   <circle cx="24" cy="24" r="22"
           fill="#17324D"
-          stroke="#F5F7FA"
+          stroke="#FFFFFF"
           stroke-width="2"/>
 
-  <!-- Mirror the ramp horizontally so its point faces left. -->
+  <!-- Mirror the ramp horizontally so it points left. -->
   <g transform="translate(48 0) scale(-1 1)"
-     stroke="#FFFFFF"
-     stroke-width="1.6"
      stroke-linecap="round"
      stroke-linejoin="round">
 
-    <!-- Ramp side face -->
+    <!-- Ramp side -->
     <path d="M4 17 L4 31 L24 41 Z"
           fill="#66D9C2"
-          fill-opacity="0.95"/>
+          stroke="#FFFFFF"
+          stroke-width="1.5"/>
 
-    <!-- Grid lines running up/down the slope -->
-    <path d="M24 7 L44 31"/>
-    <path d="M19 9.5 L39 33.5"/>
-    <path d="M14 12 L34 36"/>
-    <path d="M9 14.5 L29 38.5"/>
-    <path d="M4 17 L24 41"/>
+    <!-- Dark under-strokes give the white grid contrast. -->
+    <g fill="none" stroke="#17324D" stroke-width="3.2">
+      <path d="M24 7 L44 31"/>
+      <path d="M19 9.5 L39 33.5"/>
+      <path d="M14 12 L34 36"/>
+      <path d="M9 14.5 L29 38.5"/>
+      <path d="M4 17 L24 41"/>
+      <path d="M24 7 L4 17"/>
+      <path d="M29 13 L9 23"/>
+      <path d="M34 19 L14 29"/>
+      <path d="M39 25 L19 35"/>
+      <path d="M44 31 L24 41"/>
+    </g>
 
-    <!-- Grid lines running across the slope -->
-    <path d="M24 7 L4 17"/>
-    <path d="M29 13 L9 23"/>
-    <path d="M34 19 L14 29"/>
-    <path d="M39 25 L19 35"/>
-    <path d="M44 31 L24 41"/>
+    <!-- White grid -->
+    <g fill="none" stroke="#FFFFFF" stroke-width="1.5">
+      <path d="M24 7 L44 31"/>
+      <path d="M19 9.5 L39 33.5"/>
+      <path d="M14 12 L34 36"/>
+      <path d="M9 14.5 L29 38.5"/>
+      <path d="M4 17 L24 41"/>
+      <path d="M24 7 L4 17"/>
+      <path d="M29 13 L9 23"/>
+      <path d="M34 19 L14 29"/>
+      <path d="M39 25 L19 35"/>
+      <path d="M44 31 L24 41"/>
+    </g>
   </g>
 </svg>

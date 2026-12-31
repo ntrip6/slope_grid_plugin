@@ -17,6 +17,7 @@ Item {
     property var dashBoard: iface.findItemByObjectName("dashBoard")
 
     property string pickTarget: ""
+    property bool coordinatesExpanded: false
     property var computedPoints: []
     property var lastFrame: null
     property string lastError: ""
@@ -130,14 +131,18 @@ Item {
         if (target === "A") {
             xAField.text = x.toFixed(3)
             yAField.text = y.toFixed(3)
+
             if (zMode !== "manual")
                 zAField.text = zResult.z !== null ? zResult.z.toFixed(3) : ""
+
             zASrcLabel.text = zResult.src
         } else {
             xBField.text = x.toFixed(3)
             yBField.text = y.toFixed(3)
+
             if (zMode !== "manual")
                 zBField.text = zResult.z !== null ? zResult.z.toFixed(3) : ""
+
             zBSrcLabel.text = zResult.src
         }
 
@@ -164,7 +169,7 @@ Item {
     function updateFrameSummary() {
         if (isGeographicCrs()) {
             statusText =
-                "ERROR: Project CRS is geographic (decimal degrees). This plugin requires a projected CRS (UTM, US feet, etc.)."
+                "ERROR: Project CRS is geographic (decimal degrees). Use a projected CRS."
             lastFrame = null
             return
         }
@@ -209,21 +214,22 @@ Item {
     }
 
     function runGenerate() {
-        // Clear any previous result so failed attempts cannot leave stale
-        // points available for saving or copying.
+        // Clear a previous result so failed attempts cannot leave stale points
+        // available to save or copy.
         computedPoints = []
         lastError = ""
 
         if (isGeographicCrs()) {
             lastError = "Geographic CRS is not supported."
             mainWindow.displayToast(
-                "Cannot generate grid in geographic (decimal degree) CRS. Switch to a projected CRS (UTM, US feet, etc.)."
+                "Cannot generate in a geographic (decimal degree) CRS. Switch to a projected CRS."
             )
             return
         }
 
         var a = readPoint("A")
         var b = readPoint("B")
+
         if (!a || !b) {
             lastError = "Set Point A and Point B first."
             mainWindow.displayToast(lastError)
@@ -277,6 +283,7 @@ Item {
         clipboardHelper.text = SlopeMath.toCsv(computedPoints)
         clipboardHelper.selectAll()
         clipboardHelper.copy()
+
         mainWindow.displayToast(
             "Copied " + computedPoints.length + " points as CSV."
         )
@@ -334,20 +341,24 @@ Item {
                 return false
             }
 
-            var renderer = new QgsSingleSymbolRenderer(marker)
-            layer.setRenderer(renderer)
+            layer.setRenderer(new QgsSingleSymbolRenderer(marker))
 
             var labelSettings = new QgsPalLayerSettings()
             labelSettings.fieldName = "grid_id"
+            labelSettings.scaleVisibility = true
+            labelSettings.minimumScale = 100
+            labelSettings.maximumScale = 0
 
             var textFormat = new QgsTextFormat()
             textFormat.setSize(7)
             textFormat.setColor("#777777")
             labelSettings.setFormat(textFormat)
 
-            var labeling = new QgsVectorLayerSimpleLabeling(labelSettings)
+            var labeling =
+                new QgsVectorLayerSimpleLabeling(labelSettings)
+
             layer.setLabeling(labeling)
-            layer.setLabelsEnabled(gridLabelsCheck.checked)
+            layer.setLabelsEnabled(true)
             layer.triggerRepaint()
 
             return true
@@ -358,10 +369,12 @@ Item {
     }
 
     function saveToGeoPackage() {
-        var projectPath = qgisProject ? qgisProject.fileName() : ""
+        // In this QField build, qgisProject.fileName is a property, not a method.
+        var projectPath = qgisProject ? qgisProject.fileName : ""
+
         if (!projectPath) {
             mainWindow.displayToast(
-                "Save the QGIS project first so the GeoPackage has a folder."
+                "Save the project first so the GeoPackage has a folder."
             )
             return
         }
@@ -373,6 +386,7 @@ Item {
         }
 
         var now = new Date()
+
         function twoDigits(value) {
             return value < 10 ? "0" + value : String(value)
         }
@@ -384,7 +398,7 @@ Item {
         var outputPath = ""
         var suffix = 1
 
-        while (true) {
+        while (suffix < 10000) {
             var suffixText = suffix === 1 ? "" : "_" + suffix
             outputPath = folder + "/grid_" + dateStamp +
                          suffixText + ".gpkg"
@@ -395,15 +409,25 @@ Item {
             suffix++
         }
 
-        if (!FileUtils.isWithinProjectDirectory(outputPath)) {
+        if (!outputPath || suffix >= 10000) {
             mainWindow.displayToast(
-                "The project folder is not available for writing."
+                "Could not find an unused GeoPackage filename."
             )
             return
         }
 
-        // Keep geometry 2D so records with and without elevations can coexist.
-        // Elevation is saved separately as an attribute.
+        if (!FileUtils.isWithinProjectDirectory(outputPath)) {
+            mainWindow.displayToast(
+                "QField does not allow writing to that project folder."
+            )
+            return
+        }
+
+        console.log("Grid export project path:", projectPath)
+        console.log("Grid export output path:", outputPath)
+
+        // Use 2D point geometry so points with and without elevation coexist.
+        // Store elevation as an attribute.
         var features = []
 
         for (var i = 0; i < computedPoints.length; i++) {
@@ -424,7 +448,10 @@ Item {
                 },
                 geometry: {
                     type: "Point",
-                    coordinates: [Number(point.x), Number(point.y)]
+                    coordinates: [
+                        Number(point.x),
+                        Number(point.y)
+                    ]
                 }
             })
         }
@@ -448,23 +475,29 @@ Item {
         }
 
         var savedPath = LayerUtils.saveVectorLayerAs(
-            memoryLayer, outputPath, "GPKG"
+            memoryLayer,
+            outputPath,
+            "GPKG"
         )
 
+        console.log("Grid export returned path:", savedPath)
+
         if (!savedPath) {
-            mainWindow.displayToast("GeoPackage export failed.")
+            mainWindow.displayToast(
+                "GeoPackage export failed. Check the QField log."
+            )
             return
         }
 
         var savedLayer = LayerUtils.loadVectorLayer(
-            savedPath, "grid_points"
+            savedPath,
+            "grid_points"
         )
 
         if (!savedLayer || !savedLayer.isValid()) {
-            mainWindow.displayToast(
-                "GeoPackage was created, but its layer could not be loaded."
-            )
-            statusText = "Created GeoPackage, but could not load its layer."
+            statusText =
+                "GeoPackage created, but QField could not load its layer."
+            mainWindow.displayToast(statusText)
             return
         }
 
@@ -483,7 +516,7 @@ Item {
 
         if (!styleApplied) {
             mainWindow.displayToast(
-                "GeoPackage loaded, but its custom style could not be applied."
+                "Layer loaded, but custom styling failed. Check the QField log."
             )
         }
     }
@@ -516,25 +549,31 @@ Item {
         enabled: pickTarget !== ""
 
         function onClicked(point, type) {
-            var mapPoint = mapCanvas.mapSettings.screenToCoordinate(point)
+            var mapPoint =
+                mapCanvas.mapSettings.screenToCoordinate(point)
             var target = pickTarget
+
             pickTarget = ""
             pluginDialog.open()
             applyPoint(target, mapPoint.x, mapPoint.y, null, true)
-            mainWindow.displayToast("Picked Point " + target + " from map.")
+
+            mainWindow.displayToast(
+                "Picked Point " + target + " from map."
+            )
         }
     }
 
     QfToolButton {
         id: pluginButton
         iconSource: "icon.svg"
-        iconColor: Theme.mainTextColor
         bgcolor: Theme.darkGray
         round: true
 
         onClicked: {
             refreshRasterLayers()
-            pluginDialog.visible ? pluginDialog.close() : pluginDialog.open()
+            pluginDialog.visible
+                ? pluginDialog.close()
+                : pluginDialog.open()
         }
     }
 
@@ -612,6 +651,14 @@ Item {
                         }
                     }
 
+                    ToolButton {
+                        Layout.fillWidth: true
+                        text: (coordinatesExpanded ? "▾" : "▸") +
+                              " Coordinates (A and B)"
+                        onClicked:
+                            coordinatesExpanded = !coordinatesExpanded
+                    }
+
                     GroupBox {
                         title: "Point A — Origin (0,0) / Top of Left Edge"
                         Layout.fillWidth: true
@@ -663,6 +710,7 @@ Item {
 
                             RowLayout {
                                 Layout.fillWidth: true
+                                visible: coordinatesExpanded
 
                                 TextField {
                                     id: xAField
@@ -739,6 +787,7 @@ Item {
 
                             RowLayout {
                                 Layout.fillWidth: true
+                                visible: coordinatesExpanded
 
                                 TextField {
                                     id: xBField
@@ -838,12 +887,6 @@ Item {
                                 text: "Use slope distance along A→B (local Y)"
                             }
 
-                            CheckBox {
-                                id: gridLabelsCheck
-                                checked: false
-                                text: "Label GeoPackage grid points (7 pt)"
-                            }
-
                             RowLayout {
                                 Layout.fillWidth: true
 
@@ -853,13 +896,16 @@ Item {
 
                                     onClicked: {
                                         updateFrameSummary()
+
                                         if (lastFrame) {
                                             var length =
                                                 useSlopeCheck.checked &&
                                                 lastFrame.hasZ
                                                     ? lastFrame.slopeAB
                                                     : lastFrame.horizAB
-                                            maxYField.text = length.toFixed(2)
+
+                                            maxYField.text =
+                                                length.toFixed(2)
                                         }
                                     }
                                 }
