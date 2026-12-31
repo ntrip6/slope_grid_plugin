@@ -62,9 +62,3 @@ Run from the repository root. The ZIP should contain `main.qml`, `slope_math.js`
 ```bash
 rm -f slope_grid.zip && zip -j slope_grid.zip main.qml slope_math.js metadata.txt icon.svg
 ```
-
-Check the archive contents with:
-
-```bash
-unzip -l slope_grid.zip
-```
