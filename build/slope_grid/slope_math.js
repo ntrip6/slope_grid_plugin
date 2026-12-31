@@ -120,6 +120,7 @@ function computeMaxFromExtent(a, b, extent, spacingX, spacingY, useSlopeY) {
 
 /**
  * Generates the full grid of points in current project CRS coordinates.
+ * Only includes complete grid squares within the max extent bounds.
  */
 function generateGrid(cfg, sampleDemFn) {
     var a = cfg.a;
@@ -138,9 +139,10 @@ function generateGrid(cfg, sampleDemFn) {
     var maxCols = 500;
     var points = [];
 
-    for (var gx = 0; gx <= maxX + 1e-6; gx += sx) {
+    // Only include complete grid squares: gx + sx <= maxX and gy + sy <= maxY
+    for (var gx = 0; gx + sx <= maxX + 1e-6; gx += sx) {
         var lineNum = Math.round(gx);
-        for (var gy = 0; gy <= maxY + 1e-6; gy += sy) {
+        for (var gy = 0; gy + sy <= maxY + 1e-6; gy += sy) {
             if (points.length >= maxCols) {
                 return { error: "Grid capped at " + maxCols + " points. Increase spacing or reduce Max X/Y.", points: points, frame: frame };
             }

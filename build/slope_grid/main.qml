@@ -142,7 +142,7 @@ Item {
 
     function updateFrameSummary() {
         if (isGeographicCrs()) {
-            statusText = "Warning: Project CRS is geographic (degrees). Switch to a projected CRS."
+            statusText = "ERROR: Project CRS is geographic (decimal degrees). This plugin requires a projected CRS (UTM, US feet, etc.)."
             lastFrame = null
             return
         }
@@ -166,11 +166,23 @@ Item {
                 ? " | Slope A→B: " + frame.slopeAB.toFixed(2) + " ("
                   + frame.slopeDeg.toFixed(1) + "°, " + frame.slopePct.toFixed(1) + "%)"
                 : " | No Z (2D Horizontal mode)")
+
+        // Auto-fill map view extent
+        var sx = SlopeMath.parseNum(spacingXField.text, 20)
+        var sy = SlopeMath.parseNum(spacingYField.text, 20)
+        var res = SlopeMath.computeMaxFromExtent(
+            a, b, mapCanvas.mapSettings.extent,
+            sx, sy, useSlopeCheck.checked
+        )
+        if (res) {
+            maxXField.text = res.maxX.toFixed(2)
+            maxYField.text = res.maxY.toFixed(2)
+        }
     }
 
     function runGenerate() {
         if (isGeographicCrs()) {
-            mainWindow.displayToast("Cannot generate grid in geographic (degree) CRS.")
+            mainWindow.displayToast("Cannot generate grid in geographic (decimal degree) CRS. Switch to a projected CRS (UTM, US feet, etc.).")
             return
         }
         var a = readPoint("A")
