@@ -1,16 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
-  <g stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-    <!-- side face of the wedge (gives the ramp its thickness) -->
-    <path d="M4 17 L4 31 L24 41 Z" fill="#ffffff" fill-opacity="0.25"/>
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="48"
+     height="48"
+     viewBox="0 0 48 48">
+  <!-- Outer ring and dark badge help it stand out on either background. -->
+  <circle cx="24" cy="24" r="22"
+          fill="#17324D"
+          stroke="#F5F7FA"
+          stroke-width="2"/>
 
-    <!-- grid on the sloped surface: lines running up/down the slope -->
+  <!-- Mirror the ramp horizontally so its point faces left. -->
+  <g transform="translate(48 0) scale(-1 1)"
+     stroke="#FFFFFF"
+     stroke-width="1.6"
+     stroke-linecap="round"
+     stroke-linejoin="round">
+
+    <!-- Ramp side face -->
+    <path d="M4 17 L4 31 L24 41 Z"
+          fill="#66D9C2"
+          fill-opacity="0.95"/>
+
+    <!-- Grid lines running up/down the slope -->
     <path d="M24 7 L44 31"/>
     <path d="M19 9.5 L39 33.5"/>
     <path d="M14 12 L34 36"/>
     <path d="M9 14.5 L29 38.5"/>
     <path d="M4 17 L24 41"/>
 
-    <!-- grid lines running across the slope -->
+    <!-- Grid lines running across the slope -->
     <path d="M24 7 L4 17"/>
     <path d="M29 13 L9 23"/>
     <path d="M34 19 L14 29"/>

@@ -45,9 +45,8 @@ Item {
         if (layers) {
             for (var key in layers) {
                 var layer = layers[key]
-                if (layer && layer.type === Qgis.LayerType.Raster) {
+                if (layer && layer.type === Qgis.LayerType.Raster)
                     names.push(layer.name)
-                }
             }
         }
 
@@ -131,16 +130,14 @@ Item {
         if (target === "A") {
             xAField.text = x.toFixed(3)
             yAField.text = y.toFixed(3)
-            if (zMode !== "manual") {
+            if (zMode !== "manual")
                 zAField.text = zResult.z !== null ? zResult.z.toFixed(3) : ""
-            }
             zASrcLabel.text = zResult.src
         } else {
             xBField.text = x.toFixed(3)
             yBField.text = y.toFixed(3)
-            if (zMode !== "manual") {
+            if (zMode !== "manual")
                 zBField.text = zResult.z !== null ? zResult.z.toFixed(3) : ""
-            }
             zBSrcLabel.text = zResult.src
         }
 
@@ -190,8 +187,8 @@ Item {
 
         lastFrame = frame
         statusText =
-            "Az: " + frame.azimuthDeg.toFixed(1) + "°" +
-            " | Horiz A→B: " + frame.horizAB.toFixed(2) +
+            "Az: " + frame.azimuthDeg.toFixed(1) +
+            "° | Horiz A→B: " + frame.horizAB.toFixed(2) +
             (frame.hasZ
                 ? " | Slope A→B: " + frame.slopeAB.toFixed(2) +
                   " (" + frame.slopeDeg.toFixed(1) + "°, " +
@@ -212,7 +209,13 @@ Item {
     }
 
     function runGenerate() {
+        // Clear any previous result so failed attempts cannot leave stale
+        // points available for saving or copying.
+        computedPoints = []
+        lastError = ""
+
         if (isGeographicCrs()) {
+            lastError = "Geographic CRS is not supported."
             mainWindow.displayToast(
                 "Cannot generate grid in geographic (decimal degree) CRS. Switch to a projected CRS (UTM, US feet, etc.)."
             )
@@ -222,7 +225,8 @@ Item {
         var a = readPoint("A")
         var b = readPoint("B")
         if (!a || !b) {
-            mainWindow.displayToast("Set Point A and Point B first.")
+            lastError = "Set Point A and Point B first."
+            mainWindow.displayToast(lastError)
             return
         }
 
@@ -245,15 +249,20 @@ Item {
         }, sampleDem)
 
         if (result.error) {
-            computedPoints = []
             lastError = result.error
             mainWindow.displayToast(result.error)
             return
         }
 
-        lastError = ""
         computedPoints = result.points
         lastFrame = result.frame
+
+        if (computedPoints.length === 0) {
+            lastError = "No grid points were generated."
+            mainWindow.displayToast(lastError)
+            return
+        }
+
         mainWindow.displayToast(
             "Generated " + computedPoints.length + " grid points."
         )
@@ -309,6 +318,45 @@ Item {
         }
     }
 
+    function styleGridLayer(layer) {
+        try {
+            var marker = QgsMarkerSymbol.createSimple({
+                "name": "cross",
+                "color": "135,135,135,190",
+                "outline_color": "135,135,135,190",
+                "outline_width": "0.25",
+                "size": "2.2",
+                "size_unit": "MM"
+            })
+
+            if (!marker) {
+                console.log("Could not create grid marker symbol.")
+                return false
+            }
+
+            var renderer = new QgsSingleSymbolRenderer(marker)
+            layer.setRenderer(renderer)
+
+            var labelSettings = new QgsPalLayerSettings()
+            labelSettings.fieldName = "grid_id"
+
+            var textFormat = new QgsTextFormat()
+            textFormat.setSize(7)
+            textFormat.setColor("#777777")
+            labelSettings.setFormat(textFormat)
+
+            var labeling = new QgsVectorLayerSimpleLabeling(labelSettings)
+            layer.setLabeling(labeling)
+            layer.setLabelsEnabled(gridLabelsCheck.checked)
+            layer.triggerRepaint()
+
+            return true
+        } catch (error) {
+            console.log("Could not style grid GeoPackage layer: " + error)
+            return false
+        }
+    }
+
     function saveToGeoPackage() {
         var projectPath = qgisProject ? qgisProject.fileName() : ""
         if (!projectPath) {
@@ -354,8 +402,8 @@ Item {
             return
         }
 
-        // Store elevation as an attribute so points without Z values remain
-        // valid 2D points in the same output layer.
+        // Keep geometry 2D so records with and without elevations can coexist.
+        // Elevation is saved separately as an attribute.
         var features = []
 
         for (var i = 0; i < computedPoints.length; i++) {
@@ -416,15 +464,28 @@ Item {
             mainWindow.displayToast(
                 "GeoPackage was created, but its layer could not be loaded."
             )
+            statusText = "Created GeoPackage, but could not load its layer."
             return
         }
 
+        var styleApplied = styleGridLayer(savedLayer)
+
         qgisProject.addMapLayer(savedLayer)
         mapCanvas.refresh()
-        mainWindow.displayToast(
-            "Saved " + computedPoints.length +
-            " points to " + savedPath
-        )
+
+        var fileName = FileUtils.fileName(savedPath)
+        var successMessage =
+            "Created " + fileName + " with " +
+            computedPoints.length + " points. Layer added to map."
+
+        statusText = successMessage
+        mainWindow.displayToast(successMessage)
+
+        if (!styleApplied) {
+            mainWindow.displayToast(
+                "GeoPackage loaded, but its custom style could not be applied."
+            )
+        }
     }
 
     function savePoints() {
@@ -439,11 +500,10 @@ Item {
             layer.type === Qgis.LayerType.Vector &&
             layer.geometryType === Qgis.GeometryType.Point
 
-        if (isPointLayer && layer.isEditable()) {
+        if (isPointLayer && layer.isEditable())
             saveToActiveLayer(layer)
-        } else {
+        else
             saveToGeoPackage()
-        }
     }
 
     TextEdit {
@@ -778,6 +838,12 @@ Item {
                                 text: "Use slope distance along A→B (local Y)"
                             }
 
+                            CheckBox {
+                                id: gridLabelsCheck
+                                checked: false
+                                text: "Label GeoPackage grid points (7 pt)"
+                            }
+
                             RowLayout {
                                 Layout.fillWidth: true
 
@@ -849,6 +915,7 @@ Item {
 
                         Button {
                             text: "Generate"
+                            highlighted: computedPoints.length === 0
                             Layout.fillWidth: true
                             onClicked: runGenerate()
                         }
