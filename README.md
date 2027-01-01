@@ -1,4 +1,4 @@
-# Slope-Grid Layout for QField
+# grid_stakeout_plugin for QField
 
 A QField plugin for generating a regular grid from a Point A–Point B baseline. It supports elevation from a DEM/LiDAR raster, GNSS, or manually entered values.
 
@@ -60,5 +60,5 @@ Run from the repository root. The ZIP should contain `main.qml`, `slope_math.js`
 **Bash:**
 
 ```bash
-rm -f slope_grid.zip && zip -j slope_grid.zip main.qml slope_math.js metadata.txt icon.svg
+rm -f grid_stakeout_plugin.zip && zip -j grid_stakeout_plugin.zip main.qml slope_math.js metadata.txt icon.svg
 ```

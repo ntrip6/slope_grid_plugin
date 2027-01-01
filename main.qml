@@ -580,7 +580,7 @@ Item {
     Dialog {
         id: pluginDialog
         parent: mainWindow.contentItem
-        title: "Slope-Grid Layout (Current CRS)"
+        title: "grid_stakeout_plugin (Current CRS)"
         modal: false
         closePolicy: Popup.CloseOnEscape
         width: Math.min(parent.width - 20, 440)

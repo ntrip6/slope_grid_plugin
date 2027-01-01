@@ -1,5 +1,5 @@
 [general]
-name=Slope-Grid Layout
+name=grid_stakeout_plugin
 description=Generate slope-compensated surface grids from an A-B baseline with DEM/LiDAR, GNSS, or manual Z elevation fallback and auto-GeoPackage export.
 version=0.2.0
 author=Custom
