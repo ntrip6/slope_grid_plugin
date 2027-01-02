@@ -25,7 +25,7 @@ Item {
     property var lastFrame: null
     property string lastError: ""
     property string statusText: "Set Point A and Point B to start."
-    property string zMode: "dem" // "dem" | "gnss" | "manual"
+    property string zMode: "dem" // "dem" | "gnss"
     property var rasterLayerNames: []
     property string selectedDemName: ""
     property var selectedBaseline: null
@@ -35,6 +35,8 @@ Item {
     property string selectionDescription: ""
     property string selectionSummary: "Selected: 0 features"
     property int selectionCount: 0
+    property bool selectedZAOverride: false
+    property bool selectedZBOverride: false
 
     ExpressionEvaluator {
         id: demEvaluator
@@ -95,6 +97,7 @@ Item {
     }
 
     function refreshRasterLayers() {
+        var previousDemName = selectedDemName
         var names = []
         var layers = (typeof ProjectUtils !== "undefined" && ProjectUtils.mapLayers)
             ? ProjectUtils.mapLayers(qgisProject)
@@ -116,6 +119,15 @@ Item {
         } else if (names.length > 0) {
             demCombo.currentIndex = 0
             selectedDemName = names[0]
+        } else {
+            selectedDemName = ""
+        }
+
+        if (zMode === "dem" && previousDemName !== selectedDemName)
+            computedPoints = []
+        if (selectedBaseline) {
+            refreshSelectedElevations(false)
+            updateFrameSummary()
         }
     }
 
@@ -150,7 +162,37 @@ Item {
     function setZMode(mode) {
         if (zMode !== mode) {
             zMode = mode
+            computedPoints = []
+            refreshSelectedElevations(false)
             updateFrameSummary()
+        }
+    }
+
+    function refreshSelectedElevations(resetOverrides) {
+        if (!selectedBaseline)
+            return
+
+        if (resetOverrides) {
+            selectedZAOverride = false
+            selectedZBOverride = false
+        }
+
+        var demName = (zMode === "dem" && demCombo.currentIndex >= 0 &&
+                       rasterLayerNames.length > 0)
+            ? rasterLayerNames[demCombo.currentIndex] : ""
+        if (!selectedZAOverride) {
+            var a = selectedBaseline.a
+            var zA = SlopeMath.resolvePointZ(
+                a.x, a.y, zMode, demName, null, null, sampleDem
+            )
+            selectedZAField.text = zA.z !== null ? zA.z.toFixed(3) : ""
+        }
+        if (!selectedZBOverride) {
+            var b = selectedBaseline.b
+            var zB = SlopeMath.resolvePointZ(
+                b.x, b.y, zMode, demName, null, null, sampleDem
+            )
+            selectedZBField.text = zB.z !== null ? zB.z.toFixed(3) : ""
         }
     }
 
@@ -317,6 +359,7 @@ Item {
             : polygon ? "Selected polygon: " + layer.name + " (rotated bounding box)"
             : "Selected line: " + layer.name + " (first part, digitized direction)"
         computedPoints = []
+        refreshSelectedElevations(true)
         updateFrameSummary()
     }
 
@@ -388,7 +431,7 @@ Item {
     function applyPoint(target, x, y, gnssZ, fromMapTap) {
         if (fromMapTap && zMode === "gnss") {
             mainWindow.displayToast(
-                "Tap Map has no GNSS Z. Switch to Existing DEM or Manual Z, or use GNSS."
+                "Tap Map has no GNSS Z. Use Existing DEM, enter Z on Coordinates, or use GNSS."
             )
         }
 
@@ -398,25 +441,22 @@ Item {
             ? rasterLayerNames[demCombo.currentIndex]
             : ""
 
-        var manualValue = target === "A" ? zAField.text : zBField.text
         var zResult = SlopeMath.resolvePointZ(
-            x, y, zMode, demName, gnssZ, manualValue, sampleDem
+            x, y, zMode, demName, gnssZ, null, sampleDem
         )
 
         if (target === "A") {
             xAField.text = x.toFixed(3)
             yAField.text = y.toFixed(3)
 
-            if (zMode !== "manual")
-                zAField.text = zResult.z !== null ? zResult.z.toFixed(3) : ""
+            zAField.text = zResult.z !== null ? zResult.z.toFixed(3) : ""
 
             zASrcLabel.text = zResult.src
         } else {
             xBField.text = x.toFixed(3)
             yBField.text = y.toFixed(3)
 
-            if (zMode !== "manual")
-                zBField.text = zResult.z !== null ? zResult.z.toFixed(3) : ""
+            zBField.text = zResult.z !== null ? zResult.z.toFixed(3) : ""
 
             zBSrcLabel.text = zResult.src
         }
@@ -427,12 +467,17 @@ Item {
     function readPoint(target) {
         if (selectedBaseline) {
             var selected = target === "A" ? selectedBaseline.a : selectedBaseline.b
+            var isOverride = target === "A" ? selectedZAOverride : selectedZBOverride
+            if (isOverride) {
+                var overrideText = target === "A" ? selectedZAField.text : selectedZBField.text
+                return { x: selected.x, y: selected.y,
+                         z: SlopeMath.parseNum(overrideText, null) }
+            }
             var demName = (zMode === "dem" && demCombo.currentIndex >= 0 &&
                            rasterLayerNames.length > 0)
                 ? rasterLayerNames[demCombo.currentIndex] : ""
-            var manualZ = target === "A" ? zAField.text : zBField.text
             var elevation = SlopeMath.resolvePointZ(
-                selected.x, selected.y, zMode, demName, null, manualZ, sampleDem
+                selected.x, selected.y, zMode, demName, null, null, sampleDem
             )
             return { x: selected.x, y: selected.y, z: elevation.z }
         }
@@ -453,9 +498,29 @@ Item {
         return { x: x, y: y, z: z }
     }
 
+    function elevationInputError() {
+        var aText = selectedBaseline ? selectedZAField.text : zAField.text
+        var bText = selectedBaseline ? selectedZBField.text : zBField.text
+        var numberPattern = /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?$/
+        if (aText.trim() !== "" &&
+            (!numberPattern.test(aText.trim()) || !isFinite(Number(aText.replace(",", ".")))))
+            return "Enter a valid Z elevation for Point A."
+        if (bText.trim() !== "" &&
+            (!numberPattern.test(bText.trim()) || !isFinite(Number(bText.replace(",", ".")))))
+            return "Enter a valid Z elevation for Point B."
+        return ""
+    }
+
     function updateFrameSummary() {
         if (selectionError !== "") {
             statusText = selectionError
+            lastFrame = null
+            return
+        }
+
+        var elevationError = elevationInputError()
+        if (elevationError !== "") {
+            statusText = elevationError
             lastFrame = null
             return
         }
@@ -568,6 +633,13 @@ Item {
             return
         }
 
+        var elevationError = elevationInputError()
+        if (elevationError !== "") {
+            lastError = elevationError
+            mainWindow.displayToast(lastError)
+            return
+        }
+
         var a = readPoint("A")
         var b = readPoint("B")
 
@@ -663,12 +735,16 @@ Item {
         selectionDescription = ""
         selectionSummary = "Selected: 0 features"
         selectionCount = 0
+        selectedZAOverride = false
+        selectedZBOverride = false
         xAField.text = ""
         yAField.text = ""
         zAField.text = ""
         xBField.text = ""
         yBField.text = ""
         zBField.text = ""
+        selectedZAField.text = ""
+        selectedZBField.text = ""
         zASrcLabel.text = ""
         zBSrcLabel.text = ""
         spacingXField.text = "20"
@@ -1075,12 +1151,6 @@ Item {
                                     checked: zMode === "gnss"
                                     onToggled: if (checked) setZMode("gnss")
                                 }
-
-                                RadioButton {
-                                    text: "Manual Z"
-                                    checked: zMode === "manual"
-                                    onToggled: if (checked) setZMode("manual")
-                                }
                             }
 
                             ComboBox {
@@ -1093,8 +1163,11 @@ Item {
                                 enabled: rasterLayerNames.length > 0
                                 onActivated: {
                                     selectedDemName = currentText
-                                    if (selectedBaseline)
+                                    computedPoints = []
+                                    if (selectedBaseline) {
+                                        refreshSelectedElevations(false)
                                         updateFrameSummary()
+                                    }
                                 }
                             }
                         }
@@ -1178,8 +1251,25 @@ Item {
 
                                 TextField {
                                     id: zAField
+                                    visible: !selectedBaseline
                                     placeholderText: "Z (Elev)"
                                     Layout.fillWidth: true
+                                    onTextEdited: {
+                                        zASrcLabel.text = text.trim() === "" ? "Missing" : "Manual"
+                                        computedPoints = []
+                                    }
+                                    onEditingFinished: updateFrameSummary()
+                                }
+
+                                TextField {
+                                    id: selectedZAField
+                                    visible: !!selectedBaseline
+                                    placeholderText: "Z (Elev)"
+                                    Layout.fillWidth: true
+                                    onTextEdited: {
+                                        selectedZAOverride = true
+                                        computedPoints = []
+                                    }
                                     onEditingFinished: updateFrameSummary()
                                 }
                             }
@@ -1264,8 +1354,25 @@ Item {
 
                                 TextField {
                                     id: zBField
+                                    visible: !selectedBaseline
                                     placeholderText: "Z (Elev)"
                                     Layout.fillWidth: true
+                                    onTextEdited: {
+                                        zBSrcLabel.text = text.trim() === "" ? "Missing" : "Manual"
+                                        computedPoints = []
+                                    }
+                                    onEditingFinished: updateFrameSummary()
+                                }
+
+                                TextField {
+                                    id: selectedZBField
+                                    visible: !!selectedBaseline
+                                    placeholderText: "Z (Elev)"
+                                    Layout.fillWidth: true
+                                    onTextEdited: {
+                                        selectedZBOverride = true
+                                        computedPoints = []
+                                    }
                                     onEditingFinished: updateFrameSummary()
                                 }
                             }

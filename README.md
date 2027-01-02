@@ -16,7 +16,7 @@ A QField plugin for generating a regular grid from selected points, a selected l
   - fill a selected polygon (uses polygon's west edge orientation) 
   - set baseline points A and B using GNSS, the map, or manual coordinates.
 - Generate a grid perpendicular to the A–B baseline. The plugin provides slope distance on one axis (a ramp on A-B)
-- Choose an existing DEM, GNSS, or manual elevation.
+- Choose an existing DEM or GNSS elevation, and optionally edit endpoint elevations.
 - Calculate the grid extent from the current map view, with manual adjustment available.
 - Preview generated points.
 - Save points to a local Geopackage or copy them as CSV.
@@ -47,7 +47,7 @@ See the [QField plugin guide](https://docs.qfield.org/how-to/advanced-how-tos/pl
 ## Use the plugin
 
 1. Optionally select points, a line, or a polygon in the active layer before opening the plugin. The first two selected points become A and B; for lines or polygons, the first feature is used.
-2. Choose an elevation source: **Existing DEM**, **GNSS Z**, or **Manual Z**. Without two selected points or a selected line or polygon, set **Point A** and **Point B** using GNSS, **Tap Map**, or coordinates on the **Coordinates** tab.
+2. Choose an elevation source: **Existing DEM** or **GNSS Z**. Without two selected points or a selected line or polygon, set **Point A** and **Point B** using GNSS, **Tap Map**, or coordinates on the **Coordinates** tab.
 3. Set **Spacing X** and **Spacing Y**. These use the project CRS units.
 4. For selected points, a line, or a manual A–B baseline, set the extent. **Use A-B Baseline** sets its length; **Fill Map View** sets the extent from the map. You can also edit the maximum values on the **Coordinates** tab. A selected polygon sets the extent automatically.
 5. Tap **Generate**. Distances along A–B use slope distance when both elevations are available, and horizontal distance otherwise.
@@ -67,7 +67,7 @@ Keep the style file alongside the GeoPackage.
 
 After choosing **Tap Map**, tap the desired location on the map. To cancel the
 pick, reopen the plugin using its toolbar icon.
-Use **Coordinates** to select the DEM and edit point coordinates and maximum extents.
+Use **Coordinates** to select the DEM and edit point coordinates, endpoint elevations, and maximum extents.
 
 A selected line uses the first and last vertices of its first part, in digitized
 order. A selected polygon uses the westernmost edge of its rotated bounding
@@ -82,16 +82,15 @@ limited to 50,000 candidate cells.
 
 ## Elevation notes
 
-- **Existing DEM:** Samples the selected raster. If a sample is unavailable, the plugin may use slope interpolation when A and B have elevation values.
-- **GNSS Z:** Uses GNSS elevation when available. Use the GNSS button to set points with GNSS elevation.
-- **Manual Z:** Enter elevation values for A and B; the plugin interpolates between them.
-- **Selected geometry:** Its endpoints have no GNSS fix. Use DEM or enter manual elevations for slope calculations; without elevations for both endpoints, the grid uses horizontal distances.
+- **Existing DEM:** Samples the selected raster at each generated point. If a sample is unavailable, the plugin may use slope interpolation when A and B have elevation values. Editing endpoint elevations changes the baseline slope, not the sampled grid-point elevations.
+- **GNSS Z:** Uses GNSS elevation when available. Use the GNSS button to set points with GNSS elevation, or enter endpoint elevations on **Coordinates** for interpolation.
+- **Selected geometry:** Its endpoints have no GNSS fix. Use DEM or edit endpoint elevations on **Coordinates** for slope calculations; without elevations for both endpoints, the grid uses horizontal distances. Clearing an edited elevation makes it missing; selecting a different baseline resets the overrides.
 
 ## Troubleshooting
 
 - **Geographic CRS error:** Reproject the project to a projected CRS before generating a grid.
 - **No DEM elevation:** Check that the raster is loaded and that the grid falls within its coverage.
-- **GNSS elevation missing:** Check that GNSS is active and has a valid altitude fix, or use Existing DEM/Manual Z mode.
+- **GNSS elevation missing:** Check that GNSS is active and has a valid altitude fix, use Existing DEM, or enter endpoint elevations on **Coordinates**.
 - **GeoPackage export fails:** Check that the project is saved and its folder is writable.
 - **Too many points:** Increase spacing or reduce the grid extent.
 

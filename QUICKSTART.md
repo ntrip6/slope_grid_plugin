@@ -9,7 +9,7 @@
 ## Generate a grid
 
 1. Optionally select points, a line, or a polygon in the active layer, then open the plugin from its toolbar icon. The first two selected points become A and B; for lines or polygons, the first feature is used.
-2. Choose an elevation source: **Existing DEM**, **GNSS Z**, or **Manual Z**.
+2. Choose an elevation source: **Existing DEM** or **GNSS Z**.
 3. If fewer than two points and no line or polygon are selected, set **Point A** and **Point B** using GNSS, **Tap Map**, or coordinates on the **Coordinates** tab.
 4. Set **Spacing X** and **Spacing Y**. Values use the project CRS units.
 5. For selected points, a line, or a manual A–B baseline, use **Use A-B Baseline** to set the length, **Fill Map View** to recalculate the extent, or edit the maximum values on the **Coordinates** tab. A selected polygon sets its extent automatically.
@@ -18,7 +18,7 @@
    - **Save Points** saves the grid. Without an editable active Point layer, it creates a dated GeoPackage in the project folder.
    - **Copy CSV** copies them to the clipboard.
 
-Use **Coordinates** to select the DEM and edit point coordinates and maximum extents.
+Use **Coordinates** to select the DEM and edit point coordinates, endpoint elevations, and maximum extents. In Existing DEM mode, grid-point elevations are still sampled from the DEM; endpoint edits change the baseline slope. In GNSS Z mode, endpoint elevations can be interpolated across the grid. Clearing an edited selected-baseline elevation makes it missing; selecting a different baseline resets the overrides.
 Use **×** in the dialog header to close it without clearing the current grid.
 The status area shows selection and point-setting progress, baseline measurements,
 and grid width in project CRS units. A successful save or copy resets and closes
