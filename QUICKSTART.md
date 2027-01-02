@@ -12,15 +12,18 @@
 2. Choose an elevation source: **Existing DEM**, **GNSS Z**, or **Manual Z**.
 3. If fewer than two points and no line or polygon are selected, set **Point A** and **Point B** using GNSS, **Tap Map**, or coordinates on the **Coordinates** tab.
 4. Set **Spacing X** and **Spacing Y**. Values use the project CRS units.
-5. For selected points, a line, or a manual A–B baseline, tap **Fill Map View** to recalculate the extent, or edit the maximum values on the **Coordinates** tab. A selected polygon sets its extent automatically.
+5. For selected points, a line, or a manual A–B baseline, use **Use A-B Baseline** to set the length, **Fill Map View** to recalculate the extent, or edit the maximum values on the **Coordinates** tab. A selected polygon sets its extent automatically.
 6. Tap **Generate** and review the preview. Distances along A–B use slope distance when both elevations are available, and horizontal distance otherwise.
 7. Export the points:
    - **Save Points** saves the grid. Without an editable active Point layer, it creates a dated GeoPackage in the project folder.
    - **Copy CSV** copies them to the clipboard.
 
 Use **Coordinates** to select the DEM and edit point coordinates and maximum extents.
-The status area shows the active selection and baseline measurements. A successful
-save or copy resets and closes the dialog without clearing the QField selection.
+The status area shows selection and point-setting progress, baseline measurements,
+and grid width in project CRS units. A successful save or copy resets and closes
+the dialog without clearing the QField selection. Saved GeoPackages include a
+matching `.qml` style file: keep the files together to show 7 pt `grid_id` labels
+when zoomed closer than 1:100.
 
 A selected line uses the endpoints of its first part in digitized order. A
 selected polygon is filled using its rotated bounding rectangle for alignment

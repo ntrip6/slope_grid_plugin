@@ -34,6 +34,7 @@ Item {
     property string selectionError: ""
     property string selectionDescription: ""
     property string selectionSummary: "Selected: 0 features"
+    property int selectionCount: 0
 
     ExpressionEvaluator {
         id: demEvaluator
@@ -165,6 +166,13 @@ Item {
         return wkt === "NULL" ? "" : wkt
     }
 
+    function selectionCountText(count, geometryType) {
+        var typeName = geometryType === Qgis.GeometryType.Point ? "point"
+            : geometryType === Qgis.GeometryType.Line ? "line"
+            : geometryType === Qgis.GeometryType.Polygon ? "polygon" : "feature"
+        return "Selected: " + count + " " + typeName + (count === 1 ? "" : "s")
+    }
+
     function refreshSelection() {
         var layer = dashBoard ? dashBoard.activeLayer : null
         var features = []
@@ -182,6 +190,8 @@ Item {
                     var selectedFeatures = selectionModel.selectedFeatures
                     selectedCount = selectionModel.selectedCount
                     if (!selectedFeatures || selectedFeatures.length !== selectedCount) {
+                        selectionCount = selectedCount
+                        selectionSummary = selectionCountText(selectedCount, geometryType)
                         setSelectionError("Could not read the selected feature.")
                         return
                     }
@@ -203,11 +213,8 @@ Item {
             }
         }
 
-        var typeName = geometryType === Qgis.GeometryType.Point ? "point"
-            : geometryType === Qgis.GeometryType.Line ? "line"
-            : geometryType === Qgis.GeometryType.Polygon ? "polygon" : "feature"
-        selectionSummary = "Selected: " + selectedCount + " " + typeName +
-                           (selectedCount === 1 ? "" : "s")
+        selectionSummary = selectionCountText(selectedCount, geometryType)
+        selectionCount = selectedCount
 
         if (features.length === 0 ||
             (geometryType === Qgis.GeometryType.Point && features.length < 2)) {
@@ -464,7 +471,9 @@ Item {
         var b = readPoint("B")
 
         if (!a || !b) {
-            statusText = "Enter valid X, Y for both A and B."
+            statusText = a ? "Point A selected. Proceed with Point B."
+                : b ? "Point B selected. Proceed with Point A."
+                : "Set Point A and Point B to start."
             lastFrame = null
             return
         }
@@ -500,6 +509,43 @@ Item {
             maxXField.text = extentResult.maxX.toFixed(2)
             maxYField.text = extentResult.maxY.toFixed(2)
         }
+    }
+
+    function gridWidthSummary() {
+        if (!lastFrame)
+            return ""
+
+        var spacingX = Math.max(0.01, SlopeMath.parseNum(spacingXField.text, 20))
+        var maxX = Math.max(0, SlopeMath.parseNum(maxXField.text, 100))
+        if (selectedPolygon) {
+            var spacingY = Math.max(0.01, SlopeMath.parseNum(spacingYField.text, 20))
+            var extent = SlopeMath.rectangleExtent(
+                selectedPolygon.corners, lastFrame, spacingX, spacingY
+            )
+            if (!extent)
+                return ""
+            maxX = extent.maxX
+        }
+        var width = Math.floor((maxX + 1e-6) / spacingX) * spacingX
+        var crs = mapCanvas.mapSettings.destinationCrs
+        var distanceUnits = Qgis.DistanceUnit
+        var unit = "project units"
+        if (crs && crs.mapUnits !== undefined && distanceUnits) {
+            var names = [
+                ["Meters", "m"], ["Kilometers", "km"], ["Feet", "ft"],
+                ["FeetUSSurvey", "US survey ft"], ["Yards", "yd"],
+                ["Miles", "mi"], ["Centimeters", "cm"], ["Millimeters", "mm"],
+                ["Inches", "in"]
+            ]
+            for (var i = 0; i < names.length; i++) {
+                if (distanceUnits[names[i][0]] !== undefined &&
+                    crs.mapUnits === distanceUnits[names[i][0]]) {
+                    unit = names[i][1]
+                    break
+                }
+            }
+        }
+        return "Grid width: " + Number(width.toFixed(3)) + " " + unit
     }
 
     function runGenerate() {
@@ -616,6 +662,7 @@ Item {
         selectionError = ""
         selectionDescription = ""
         selectionSummary = "Selected: 0 features"
+        selectionCount = 0
         xAField.text = ""
         yAField.text = ""
         zAField.text = ""
@@ -675,47 +722,26 @@ Item {
         }
     }
 
-    function styleGridLayer(layer) {
-        try {
-            var marker = QgsMarkerSymbol.createSimple({
-                "name": "cross",
-                "color": "135,135,135,190",
-                "outline_color": "135,135,135,190",
-                "outline_width": "0.25",
-                "size": "2.2",
-                "size_unit": "MM"
-            })
-
-            if (!marker) {
-                console.log("Could not create grid marker symbol.")
-                return false
-            }
-
-            layer.setRenderer(new QgsSingleSymbolRenderer(marker))
-
-            var labelSettings = new QgsPalLayerSettings()
-            labelSettings.fieldName = "grid_id"
-            labelSettings.scaleVisibility = true
-            labelSettings.minimumScale = 100
-            labelSettings.maximumScale = 0
-
-            var textFormat = new QgsTextFormat()
-            textFormat.setSize(7)
-            textFormat.setColor("#777777")
-            labelSettings.setFormat(textFormat)
-
-            var labeling =
-                new QgsVectorLayerSimpleLabeling(labelSettings)
-
-            layer.setLabeling(labeling)
-            layer.setLabelsEnabled(true)
-            layer.triggerRepaint()
-
-            return true
-        } catch (error) {
-            console.log("Could not style grid GeoPackage layer: " + error)
-            return false
-        }
+    function gridStyleXml() {
+        return [
+            "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>",
+            '<qgis version="3.22" labelsEnabled="1" styleCategories="AllStyleCategories">',
+            '  <renderer-v2 type="singleSymbol"><symbols>',
+            '    <symbol type="marker" name="0" alpha="1"><layer class="SimpleMarker" enabled="1">',
+            '      <prop k="name" v="cross"/>',
+            '      <prop k="color" v="135,135,135,190"/>',
+            '      <prop k="outline_color" v="135,135,135,190"/>',
+            '      <prop k="outline_width" v="0.25"/>',
+            '      <prop k="size" v="2.2"/><prop k="size_unit" v="MM"/>',
+            '    </layer></symbol>',
+            '  </symbols></renderer-v2>',
+            '  <labeling type="simple"><settings>',
+            '    <text-style fieldName="grid_id" isExpression="0" fontSize="7" fontSizeUnit="Point" textColor="119,119,119,255"/>',
+            '    <placement placement="0"/>',
+            '    <rendering scaleVisibility="1" scaleMax="100" scaleMin="0" drawLabels="1"/>',
+            '  </settings></labeling>',
+            '</qgis>'
+        ].join("\n")
     }
 
     function saveToGeoPackage() {
@@ -760,7 +786,8 @@ Item {
             outputPath = folder + "/grid_" + dateStamp +
                          suffixText + ".gpkg"
 
-            if (!FileUtils.fileExists(outputPath))
+            var candidateStylePath = outputPath.replace(/\.gpkg$/i, ".qml")
+            if (!FileUtils.fileExists(outputPath) && !FileUtils.fileExists(candidateStylePath))
                 break
 
             suffix++
@@ -846,6 +873,11 @@ Item {
             return
         }
 
+        var stylePath = outputPath.replace(/\.gpkg$/i, ".qml")
+        var styleApplied = typeof FileUtils.writeFileContent === "function" &&
+                           !FileUtils.fileExists(stylePath) &&
+                           FileUtils.writeFileContent(stylePath, gridStyleXml())
+
         var savedLayer = LayerUtils.loadVectorLayer(
             savedPath,
             "grid_points"
@@ -857,8 +889,6 @@ Item {
             mainWindow.displayToast(statusText)
             return
         }
-
-        var styleApplied = styleGridLayer(savedLayer)
 
         if (!ProjectUtils.addMapLayer(qgisProject, savedLayer)) {
             statusText =
@@ -878,7 +908,7 @@ Item {
 
         if (!styleApplied) {
             mainWindow.displayToast(
-                "Layer loaded, but custom styling failed. Check the QField log."
+                "Layer loaded, but its label style could not be saved."
             )
         }
         return true
@@ -1220,8 +1250,9 @@ Item {
                     }
 
                     GroupBox {
-                        title: "Grid Spacing & Extent (Right of A→B)"
+                        title: "Grid Spacing"
                         Layout.fillWidth: true
+                        visible: !advancedTab
 
                         ColumnLayout {
                             anchors.fill: parent
@@ -1229,8 +1260,6 @@ Item {
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                visible: !advancedTab
-
                                 Label {
                                     text: "Spacing X:"
                                     Layout.preferredWidth: 72
@@ -1254,6 +1283,29 @@ Item {
                                     Layout.fillWidth: true
                                     onEditingFinished: if (selectedPolygon) updateFrameSummary()
                                 }
+                            }
+                        }
+                    }
+
+                    GroupBox {
+                        title: "Grid Extent"
+                        Layout.fillWidth: true
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: 4
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: "Clockwise from A-B Baseline"
+                                wrapMode: Text.WordWrap
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                visible: !!selectedPolygon
+                                text: "Grid extent follows the selected polygon."
+                                wrapMode: Text.WordWrap
                             }
 
                             RowLayout {
@@ -1288,7 +1340,7 @@ Item {
                                 visible: !advancedTab && !selectedPolygon
 
                                 Button {
-                                    text: "Use A→B Length"
+                                    text: "Use A-B Baseline"
                                     Layout.fillWidth: true
 
                                     onClicked: {
@@ -1303,14 +1355,9 @@ Item {
                                                 length.toFixed(2)
                                         }
                                     }
-
-                                    Label {
-                                        Layout.fillWidth: true
-                                        visible: !!selectedPolygon
-                                        text: "Grid extent follows the selected polygon."
-                                        wrapMode: Text.WordWrap
-                                    }
                                 }
+
+                                Label { text: "or" }
 
                                 Button {
                                     text: "Fill Map View"
@@ -1434,6 +1481,9 @@ Item {
                     Label {
                         width: parent.width
                         text: selectionSummary
+                        visible: selectionCount > 0 ||
+                                 (xAField.text.trim() === "" && yAField.text.trim() === "" &&
+                                  xBField.text.trim() === "" && yBField.text.trim() === "")
                         wrapMode: Text.WordWrap
                         font.bold: true
                         color: "#202020"
@@ -1450,6 +1500,15 @@ Item {
                     Label {
                         width: parent.width
                         text: statusText
+                        wrapMode: Text.WordWrap
+                        font.bold: true
+                        color: "#202020"
+                    }
+
+                    Label {
+                        width: parent.width
+                        text: gridWidthSummary()
+                        visible: text !== ""
                         wrapMode: Text.WordWrap
                         font.bold: true
                         color: "#202020"

@@ -46,17 +46,20 @@ See the [QField plugin guide](https://docs.qfield.org/how-to/advanced-how-tos/pl
 1. Optionally select points, a line, or a polygon in the active layer before opening the plugin. The first two selected points become A and B; for lines or polygons, the first feature is used.
 2. Choose an elevation source: **Existing DEM**, **GNSS Z**, or **Manual Z**. Without two selected points or a selected line or polygon, set **Point A** and **Point B** using GNSS, **Tap Map**, or coordinates on the **Coordinates** tab.
 3. Set **Spacing X** and **Spacing Y**. These use the project CRS units.
-4. For selected points, a line, or a manual A–B baseline, set the extent. Use **Fill Map View** after changing the view, or edit the maximum values on the **Coordinates** tab. A selected polygon sets the extent automatically.
+4. For selected points, a line, or a manual A–B baseline, set the extent. **Use A-B Baseline** sets its length; **Fill Map View** sets the extent from the map. You can also edit the maximum values on the **Coordinates** tab. A selected polygon sets the extent automatically.
 5. Tap **Generate**. Distances along A–B use slope distance when both elevations are available, and horizontal distance otherwise.
 6. Review the preview.
 7. Choose **Save Points** to save the grid, or **Copy CSV** to copy the results.
 
-The status area shows the active layer's selection count and geometry type,
-along with the baseline azimuth and distances. A successful save or copy resets
-and closes the dialog; the QField selection itself is not cleared.
+The status area shows selection and point-setting progress, baseline
+measurements, and grid width in project CRS units. Width is the full-cell extent
+across the grid, which may exceed the polygon itself. A successful save or copy
+resets and closes the dialog; the QField selection itself is not cleared.
 
 When no editable Point layer is active, **Save Points** creates a dated
-GeoPackage in the project folder and adds it to the map.
+GeoPackage in the project folder and adds it to the map. A matching `.qml`
+style file labels points using `grid_id` at 7 pt when zoomed closer than
+1:100. Keep the style file alongside the GeoPackage.
 
 After choosing **Tap Map**, tap the desired location on the map. To cancel the
 pick, reopen the plugin using its toolbar icon.
