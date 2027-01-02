@@ -13,11 +13,14 @@ Item {
 
     property var mainWindow: iface.mainWindow()
     property var mapCanvas: iface.mapCanvas()
+    property var pointHandler: iface.findItemByObjectName("pointHandler")
     property var positionSource: iface.findItemByObjectName("positionSource")
     property var dashBoard: iface.findItemByObjectName("dashBoard")
+    property var featureForm: iface.findItemByObjectName("featureForm")
 
     property string pickTarget: ""
-    property bool detailsExpanded: false
+    property bool mapPickAvailable: false
+    property bool advancedTab: settingsTabs.currentIndex === 1
     property var computedPoints: []
     property var lastFrame: null
     property string lastError: ""
@@ -25,6 +28,11 @@ Item {
     property string zMode: "dem" // "dem" | "gnss" | "manual"
     property var rasterLayerNames: []
     property string selectedDemName: ""
+    property var selectedBaseline: null
+    property var selectedPolygon: null
+    property string selectionKey: ""
+    property string selectionError: ""
+    property string selectionDescription: ""
 
     ExpressionEvaluator {
         id: demEvaluator
@@ -32,9 +40,56 @@ Item {
         project: qgisProject
     }
 
+    ExpressionEvaluator {
+        id: selectionEvaluator
+        mode: ExpressionEvaluator.ExpressionMode
+        project: qgisProject
+    }
+
     Component.onCompleted: {
         iface.addItemToPluginsToolbar(pluginButton)
         refreshRasterLayers()
+        if (pointHandler) {
+            // Run before QField's high-priority location marker handler.
+            mapPickAvailable = pointHandler.registerHandler(
+                "grid_stakeout_map_pick", handleMapInteraction, 101
+            )
+        }
+        if (!mapPickAvailable)
+            console.warn("Grid Stakeout: unable to register map point handler.")
+    }
+
+    Component.onDestruction: {
+        if (mapPickAvailable && pointHandler)
+            pointHandler.deregisterHandler("grid_stakeout_map_pick")
+    }
+
+    function startMapPick(target) {
+        if (!mapPickAvailable) {
+            mainWindow.displayToast("Map picking is unavailable. Check the QField log.")
+            return
+        }
+
+        pickTarget = target
+        pluginDialog.close()
+        mainWindow.displayToast("Tap map to set Point " + target)
+    }
+
+    function handleMapInteraction(point, type, interactionType) {
+        if (pickTarget === "" || interactionType !== "clicked")
+            return false
+
+        var mapPoint = mapCanvas.mapSettings.screenToCoordinate(
+            Qt.point(point.x, point.y)
+        )
+        var target = pickTarget
+        pickTarget = ""
+        applyPoint(target, mapPoint.x, mapPoint.y, null, true)
+        mainWindow.displayToast("Picked Point " + target + " from map.")
+        Qt.callLater(function() {
+            pluginDialog.open()
+        })
+        return true
     }
 
     function refreshRasterLayers() {
@@ -60,6 +115,175 @@ Item {
             demCombo.currentIndex = 0
             selectedDemName = names[0]
         }
+    }
+
+    function selectionNumbers(value, count) {
+        var parts = String(value).split("|")
+        if (parts.length !== count)
+            return null
+        var numbers = []
+        for (var i = 0; i < parts.length; i++) {
+            if (parts[i].trim() === "")
+                return null
+            var number = Number(parts[i])
+            if (!isFinite(number))
+                return null
+            numbers.push(number)
+        }
+        return numbers
+    }
+
+    function setSelectionError(message) {
+        selectedBaseline = null
+        selectedPolygon = null
+        selectionKey = ""
+        selectionError = message
+        selectionDescription = message
+        computedPoints = []
+        lastFrame = null
+        statusText = message
+        mainWindow.displayToast(message)
+    }
+
+    function setZMode(mode) {
+        if (zMode !== mode) {
+            zMode = mode
+            updateFrameSummary()
+        }
+    }
+
+    function refreshSelection() {
+        var layer = dashBoard ? dashBoard.activeLayer : null
+        var feature = null
+        var geometryType = null
+
+        if (layer && layer.type === Qgis.LayerType.Vector) {
+            geometryType = layer.geometryType()
+            if (geometryType === Qgis.GeometryType.Line ||
+                geometryType === Qgis.GeometryType.Polygon) {
+                var selectionModel = featureForm ? featureForm.model : null
+                if (selectionModel && selectionModel.selectedLayer === layer &&
+                    selectionModel.selectedCount > 0) {
+                    var selectedFeatures = selectionModel.selectedFeatures
+                    if (!selectedFeatures || selectedFeatures.length === 0) {
+                        setSelectionError("Could not read the selected feature.")
+                        return
+                    }
+                    feature = selectedFeatures[0]
+                } else {
+                    var layerId = String(layer.id).replace(/'/g, "''")
+                    var iterator = LayerUtils.createFeatureIteratorFromExpression(
+                        layer, "is_selected('" + layerId + "', $currentfeature)"
+                    )
+                    if (iterator.hasNext())
+                        feature = iterator.next()
+                    iterator.close()
+                }
+            }
+        }
+
+        if (!feature) {
+            if (selectionKey !== "" || selectionError !== "") {
+                selectedBaseline = null
+                selectedPolygon = null
+                selectionKey = ""
+                selectionError = ""
+                selectionDescription = ""
+                computedPoints = []
+                updateFrameSummary()
+            }
+            return
+        }
+
+        if (isGeographicCrs()) {
+            setSelectionError("Use a projected project CRS for the selected feature.")
+            return
+        }
+
+        selectionEvaluator.layer = layer
+        selectionEvaluator.feature = feature
+        selectionEvaluator.variables = {}
+        selectionEvaluator.expressionText =
+            "CASE WHEN is_valid($geometry) THEN " +
+            "geom_to_wkt(transform($geometry, @layer_crs, @project_crs), 17) " +
+            "ELSE '' END"
+        var geometryWkt = String(selectionEvaluator.evaluate())
+        if (!geometryWkt || geometryWkt === "NULL") {
+            setSelectionError("The selected feature has invalid geometry or cannot be reprojected.")
+            return
+        }
+
+        var key = String(layer.id) + ":" + String(feature.id) + ":" + geometryWkt
+        if (key === selectionKey && selectionError === "")
+            return
+
+        var baseline
+        var polygon = null
+        selectionEvaluator.variables = { geometryWkt: geometryWkt }
+        if (geometryType === Qgis.GeometryType.Line) {
+            selectionEvaluator.expressionText =
+                "with_variable('g', geom_from_wkt(@geometryWkt), " +
+                "with_variable('line', coalesce(geometry_n(@g, 1), @g), " +
+                "array_to_string(array(x(start_point(@line)), y(start_point(@line)), " +
+                "x(end_point(@line)), y(end_point(@line))), '|')))"
+            var lineCoordinates = selectionNumbers(selectionEvaluator.evaluate(), 4)
+            if (lineCoordinates) {
+                baseline = {
+                    a: { x: lineCoordinates[0], y: lineCoordinates[1] },
+                    b: { x: lineCoordinates[2], y: lineCoordinates[3] }
+                }
+            }
+        } else {
+            selectionEvaluator.expressionText =
+                "with_variable('ring', exterior_ring(oriented_bbox(geom_from_wkt(@geometryWkt))), " +
+                "array_to_string(array(" +
+                "x(point_n(@ring, 1)), y(point_n(@ring, 1)), " +
+                "x(point_n(@ring, 2)), y(point_n(@ring, 2)), " +
+                "x(point_n(@ring, 3)), y(point_n(@ring, 3)), " +
+                "x(point_n(@ring, 4)), y(point_n(@ring, 4))), '|'))"
+            var boxCoordinates = selectionNumbers(selectionEvaluator.evaluate(), 8)
+            if (boxCoordinates) {
+                var corners = []
+                for (var i = 0; i < 8; i += 2)
+                    corners.push({ x: boxCoordinates[i], y: boxCoordinates[i + 1] })
+                baseline = SlopeMath.rectangleBaseline(corners)
+                polygon = { wkt: geometryWkt, corners: corners }
+            }
+        }
+
+        if (!baseline || !SlopeMath.buildFrame(
+                    { x: baseline.a.x, y: baseline.a.y, z: null },
+                    { x: baseline.b.x, y: baseline.b.y, z: null })) {
+            setSelectionError("The selected feature cannot define a grid baseline.")
+            return
+        }
+
+        selectedBaseline = baseline
+        selectedPolygon = polygon
+        selectionKey = key
+        selectionError = ""
+        selectionDescription = polygon
+            ? "Selected polygon: " + layer.name + " (rotated bounding box)"
+            : "Selected line: " + layer.name + " (first part, digitized direction)"
+        computedPoints = []
+        updateFrameSummary()
+    }
+
+    function polygonContainsCell(corners) {
+        var coordinates = []
+        for (var i = 0; i < corners.length; i++)
+            coordinates.push(corners[i].x + " " + corners[i].y)
+        coordinates.push(coordinates[0])
+        selectionEvaluator.variables = {
+            boundaryWkt: selectedPolygon.wkt,
+            cellWkt: "POLYGON ((" + coordinates.join(", ") + "))"
+        }
+        selectionEvaluator.expressionText =
+            "with_variable('hit', intersects(geom_from_wkt(@boundaryWkt), " +
+            "geom_from_wkt(@cellWkt)), " +
+            "CASE WHEN @hit IS NULL THEN 'error' WHEN @hit THEN 'yes' ELSE 'no' END)"
+        var result = String(selectionEvaluator.evaluate())
+        return result === "yes" ? true : result === "no" ? false : null
     }
 
     function isGeographicCrs() {
@@ -150,6 +374,18 @@ Item {
     }
 
     function readPoint(target) {
+        if (selectedBaseline) {
+            var selected = target === "A" ? selectedBaseline.a : selectedBaseline.b
+            var demName = (zMode === "dem" && demCombo.currentIndex >= 0 &&
+                           rasterLayerNames.length > 0)
+                ? rasterLayerNames[demCombo.currentIndex] : ""
+            var manualZ = target === "A" ? zAField.text : zBField.text
+            var elevation = SlopeMath.resolvePointZ(
+                selected.x, selected.y, zMode, demName, null, manualZ, sampleDem
+            )
+            return { x: selected.x, y: selected.y, z: elevation.z }
+        }
+
         var x = SlopeMath.parseNum(
             target === "A" ? xAField.text : xBField.text, NaN
         )
@@ -167,6 +403,12 @@ Item {
     }
 
     function updateFrameSummary() {
+        if (selectionError !== "") {
+            statusText = selectionError
+            lastFrame = null
+            return
+        }
+
         if (isGeographicCrs()) {
             statusText =
                 "ERROR: Project CRS is geographic (decimal degrees). Use a projected CRS."
@@ -202,10 +444,13 @@ Item {
 
         var spacingX = SlopeMath.parseNum(spacingXField.text, 20)
         var spacingY = SlopeMath.parseNum(spacingYField.text, 20)
-        var extentResult = SlopeMath.computeMaxFromExtent(
-            a, b, mapCanvas.mapSettings.extent,
-            spacingX, spacingY, useSlopeCheck.checked
-        )
+        var extentResult = selectedPolygon
+            ? SlopeMath.rectangleExtent(
+                selectedPolygon.corners, frame, spacingX, spacingY
+              )
+            : SlopeMath.computeMaxFromExtent(
+                a, b, mapCanvas.mapSettings.extent, spacingX, spacingY, true
+              )
 
         if (extentResult) {
             maxXField.text = extentResult.maxX.toFixed(2)
@@ -227,6 +472,12 @@ Item {
             return
         }
 
+        if (selectionError !== "") {
+            lastError = selectionError
+            mainWindow.displayToast(lastError)
+            return
+        }
+
         var a = readPoint("A")
         var b = readPoint("B")
 
@@ -242,17 +493,35 @@ Item {
             ? rasterLayerNames[demCombo.currentIndex]
             : ""
 
+        var maxX = maxXField.text
+        var maxY = maxYField.text
+        if (selectedPolygon) {
+            var polygonFrame = SlopeMath.buildFrame(a, b)
+            var polygonExtent = SlopeMath.rectangleExtent(
+                selectedPolygon.corners, polygonFrame,
+                Math.max(0.01, SlopeMath.parseNum(spacingXField.text, 20)),
+                Math.max(0.01, SlopeMath.parseNum(spacingYField.text, 20))
+            )
+            if (!polygonExtent) {
+                lastError = "Could not calculate the selected polygon grid extent."
+                mainWindow.displayToast(lastError)
+                return
+            }
+            maxX = polygonExtent.maxX
+            maxY = polygonExtent.maxY
+        }
+
         var result = SlopeMath.generateGrid({
             a: a,
             b: b,
             spacingX: spacingXField.text,
             spacingY: spacingYField.text,
-            maxX: maxXField.text,
-            maxY: maxYField.text,
-            useSlopeY: useSlopeCheck.checked,
+            maxX: maxX,
+            maxY: maxY,
+            useSlopeY: true,
             zMode: zMode,
             demLayerName: demName
-        }, sampleDem)
+        }, sampleDem, selectedPolygon ? polygonContainsCell : null)
 
         if (result.error) {
             lastError = result.error
@@ -369,6 +638,13 @@ Item {
     }
 
     function saveToGeoPackage() {
+        if (typeof LayerUtils.saveVectorLayerAs !== "function") {
+            mainWindow.displayToast(
+                "GeoPackage export requires QField 4.1.3 or later."
+            )
+            return
+        }
+
         // In this QField build, qgisProject.fileName is a property, not a method.
         var projectPath = qgisProject ? qgisProject.fileName : ""
 
@@ -467,7 +743,7 @@ Item {
             mapCanvas.mapSettings.destinationCrs
         )
 
-        if (!memoryLayer || !memoryLayer.isValid()) {
+        if (!memoryLayer || !memoryLayer.isValid) {
             mainWindow.displayToast(
                 "Could not create the temporary grid layer."
             )
@@ -494,7 +770,7 @@ Item {
             "grid_points"
         )
 
-        if (!savedLayer || !savedLayer.isValid()) {
+        if (!savedLayer || !savedLayer.isValid) {
             statusText =
                 "GeoPackage created, but QField could not load its layer."
             mainWindow.displayToast(statusText)
@@ -503,7 +779,12 @@ Item {
 
         var styleApplied = styleGridLayer(savedLayer)
 
-        qgisProject.addMapLayer(savedLayer)
+        if (!ProjectUtils.addMapLayer(qgisProject, savedLayer)) {
+            statusText =
+                "GeoPackage created, but QField could not add its layer to the project."
+            mainWindow.displayToast(statusText)
+            return
+        }
         mapCanvas.refresh()
 
         var fileName = FileUtils.fileName(savedPath)
@@ -545,24 +826,36 @@ Item {
     }
 
     Connections {
-        target: mapCanvas
-        enabled: pickTarget !== ""
+        target: dashBoard
 
-        function onClicked(point, type) {
-            var mapPoint =
-                mapCanvas.mapSettings.screenToCoordinate(point)
-            var target = pickTarget
+        function onActiveLayerChanged() {
+            if (pluginDialog.visible)
+                refreshSelection()
+        }
+    }
 
-            pickTarget = ""
-            applyPoint(target, mapPoint.x, mapPoint.y, null, true)
+    Connections {
+        target: dashBoard ? dashBoard.activeLayer : null
+        ignoreUnknownSignals: true
 
-            mainWindow.displayToast(
-                "Picked Point " + target + " from map."
-            )
+        function onSelectionChanged() {
+            if (pluginDialog.visible)
+                refreshSelection()
+        }
+    }
 
-            Qt.callLater(function() {
-                pluginDialog.open()
-            })
+    Connections {
+        target: featureForm ? featureForm.model : null
+        ignoreUnknownSignals: true
+
+        function onSelectedCountChanged() {
+            if (pluginDialog.visible)
+                refreshSelection()
+        }
+
+        function onSelectedLayerChanged() {
+            if (pluginDialog.visible)
+                refreshSelection()
         }
     }
 
@@ -583,9 +876,13 @@ Item {
     Dialog {
         id: pluginDialog
         parent: mainWindow.contentItem
-        title: "grid_stakeout_plugin (Current CRS)"
+        title: "Grid Stakeout"
         modal: false
         closePolicy: Popup.CloseOnEscape
+        onOpened: {
+            pickTarget = ""
+            refreshSelection()
+        }
         width: Math.min(parent.width - 20, 440)
         height: Math.min(parent.height - 40, 720)
         x: (parent.width - width) / 2
@@ -602,6 +899,14 @@ Item {
             anchors.fill: parent
             spacing: 8
 
+            TabBar {
+                id: settingsTabs
+                Layout.fillWidth: true
+
+                TabButton { text: "Basic" }
+                TabButton { text: "Advanced" }
+            }
+
             ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -611,9 +916,17 @@ Item {
                     width: pluginDialog.availableWidth
                     spacing: 8
 
+                    Label {
+                        Layout.fillWidth: true
+                        visible: selectionDescription !== ""
+                        text: selectionDescription
+                        wrapMode: Text.WordWrap
+                    }
+
                     GroupBox {
                         title: "Z Elevation Source"
                         Layout.fillWidth: true
+                        visible: !advancedTab || zMode === "dem"
 
                         ColumnLayout {
                             anchors.fill: parent
@@ -621,43 +934,40 @@ Item {
 
                             RowLayout {
                                 Layout.fillWidth: true
+                                visible: !advancedTab
 
                                 RadioButton {
                                     text: "DEM / LiDAR"
                                     checked: zMode === "dem"
-                                    onToggled: if (checked) zMode = "dem"
+                                    onToggled: if (checked) setZMode("dem")
                                 }
 
                                 RadioButton {
                                     text: "GNSS Z"
                                     checked: zMode === "gnss"
-                                    onToggled: if (checked) zMode = "gnss"
+                                    onToggled: if (checked) setZMode("gnss")
                                 }
 
                                 RadioButton {
                                     text: "Manual"
                                     checked: zMode === "manual"
-                                    onToggled: if (checked) zMode = "manual"
-                                }
-
-                                Button {
-                                    text: detailsExpanded
-                                        ? "Hide details"
-                                        : "Show details"
-                                    onClicked:
-                                        detailsExpanded = !detailsExpanded
+                                    onToggled: if (checked) setZMode("manual")
                                 }
                             }
 
                             ComboBox {
                                 id: demCombo
                                 Layout.fillWidth: true
-                                visible: zMode === "dem" && detailsExpanded
+                                visible: zMode === "dem" && advancedTab
                                 model: rasterLayerNames.length > 0
                                     ? rasterLayerNames
                                     : ["(No raster layers)"]
                                 enabled: rasterLayerNames.length > 0
-                                onActivated: selectedDemName = currentText
+                                onActivated: {
+                                    selectedDemName = currentText
+                                    if (selectedBaseline)
+                                        updateFrameSummary()
+                                }
                             }
                         }
                     }
@@ -672,10 +982,12 @@ Item {
 
                             RowLayout {
                                 Layout.fillWidth: true
+                                visible: !advancedTab
 
                                 Button {
                                     text: "GNSS"
                                     Layout.fillWidth: true
+                                    enabled: !selectedBaseline && selectionError === ""
 
                                     onClicked: {
                                         var point = getCurrentGnssPoint()
@@ -693,19 +1005,15 @@ Item {
                                 Button {
                                     text: "Tap Map"
                                     Layout.fillWidth: true
+                                    enabled: !selectedBaseline && selectionError === ""
 
-                                    onClicked: {
-                                        pickTarget = "A"
-                                        pluginDialog.close()
-                                        mainWindow.displayToast(
-                                            "Tap map to set Point A"
-                                        )
-                                    }
+                                    onClicked: startMapPick("A")
                                 }
 
                                 Label {
                                     id: zASrcLabel
                                     text: ""
+                                    visible: !selectedBaseline
                                     font.pixelSize: 11
                                     color: Theme.secondaryTextColor
                                 }
@@ -713,10 +1021,11 @@ Item {
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                visible: detailsExpanded
+                                visible: advancedTab
 
                                 TextField {
                                     id: xAField
+                                    visible: !selectedBaseline
                                     placeholderText: "X (East)"
                                     Layout.fillWidth: true
                                     onEditingFinished: updateFrameSummary()
@@ -724,9 +1033,19 @@ Item {
 
                                 TextField {
                                     id: yAField
+                                    visible: !selectedBaseline
                                     placeholderText: "Y (North)"
                                     Layout.fillWidth: true
                                     onEditingFinished: updateFrameSummary()
+                                }
+
+                                Label {
+                                    visible: !!selectedBaseline
+                                    Layout.fillWidth: true
+                                    text: selectedBaseline
+                                        ? "X: " + selectedBaseline.a.x.toFixed(3) +
+                                          "  Y: " + selectedBaseline.a.y.toFixed(3)
+                                        : ""
                                 }
 
                                 TextField {
@@ -749,10 +1068,12 @@ Item {
 
                             RowLayout {
                                 Layout.fillWidth: true
+                                visible: !advancedTab
 
                                 Button {
                                     text: "GNSS"
                                     Layout.fillWidth: true
+                                    enabled: !selectedBaseline && selectionError === ""
 
                                     onClicked: {
                                         var point = getCurrentGnssPoint()
@@ -770,19 +1091,15 @@ Item {
                                 Button {
                                     text: "Tap Map"
                                     Layout.fillWidth: true
+                                    enabled: !selectedBaseline && selectionError === ""
 
-                                    onClicked: {
-                                        pickTarget = "B"
-                                        pluginDialog.close()
-                                        mainWindow.displayToast(
-                                            "Tap map to set Point B"
-                                        )
-                                    }
+                                    onClicked: startMapPick("B")
                                 }
 
                                 Label {
                                     id: zBSrcLabel
                                     text: ""
+                                    visible: !selectedBaseline
                                     font.pixelSize: 11
                                     color: Theme.secondaryTextColor
                                 }
@@ -790,10 +1107,11 @@ Item {
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                visible: detailsExpanded
+                                visible: advancedTab
 
                                 TextField {
                                     id: xBField
+                                    visible: !selectedBaseline
                                     placeholderText: "X (East)"
                                     Layout.fillWidth: true
                                     onEditingFinished: updateFrameSummary()
@@ -801,9 +1119,19 @@ Item {
 
                                 TextField {
                                     id: yBField
+                                    visible: !selectedBaseline
                                     placeholderText: "Y (North)"
                                     Layout.fillWidth: true
                                     onEditingFinished: updateFrameSummary()
+                                }
+
+                                Label {
+                                    visible: !!selectedBaseline
+                                    Layout.fillWidth: true
+                                    text: selectedBaseline
+                                        ? "X: " + selectedBaseline.b.x.toFixed(3) +
+                                          "  Y: " + selectedBaseline.b.y.toFixed(3)
+                                        : ""
                                 }
 
                                 TextField {
@@ -818,6 +1146,7 @@ Item {
 
                     Label {
                         Layout.fillWidth: true
+                        visible: !advancedTab
                         wrapMode: Text.WordWrap
                         text: statusText
                         font.bold: true
@@ -834,6 +1163,7 @@ Item {
 
                             RowLayout {
                                 Layout.fillWidth: true
+                                visible: !advancedTab
 
                                 Label {
                                     text: "Spacing X:"
@@ -844,6 +1174,7 @@ Item {
                                     id: spacingXField
                                     text: "20"
                                     Layout.fillWidth: true
+                                    onEditingFinished: if (selectedPolygon) updateFrameSummary()
                                 }
 
                                 Label {
@@ -855,12 +1186,13 @@ Item {
                                     id: spacingYField
                                     text: "20"
                                     Layout.fillWidth: true
+                                    onEditingFinished: if (selectedPolygon) updateFrameSummary()
                                 }
                             }
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                visible: detailsExpanded
+                                visible: advancedTab && !selectedPolygon
 
                                 Label {
                                     text: "Max X:"
@@ -885,14 +1217,9 @@ Item {
                                 }
                             }
 
-                            CheckBox {
-                                id: useSlopeCheck
-                                checked: true
-                                text: "Use slope distance along A→B (local Y)"
-                            }
-
                             RowLayout {
                                 Layout.fillWidth: true
+                                visible: !advancedTab && !selectedPolygon
 
                                 Button {
                                     text: "Use A→B Length"
@@ -902,15 +1229,20 @@ Item {
                                         updateFrameSummary()
 
                                         if (lastFrame) {
-                                            var length =
-                                                useSlopeCheck.checked &&
-                                                lastFrame.hasZ
-                                                    ? lastFrame.slopeAB
-                                                    : lastFrame.horizAB
+                                            var length = lastFrame.hasZ
+                                                ? lastFrame.slopeAB
+                                                : lastFrame.horizAB
 
                                             maxYField.text =
                                                 length.toFixed(2)
                                         }
+                                    }
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        visible: !!selectedPolygon
+                                        text: "Grid extent follows the selected polygon."
+                                        wrapMode: Text.WordWrap
                                     }
                                 }
 
@@ -945,7 +1277,7 @@ Item {
                                                 mapCanvas.mapSettings.extent,
                                                 spacingX,
                                                 spacingY,
-                                                useSlopeCheck.checked
+                                                true
                                             )
 
                                         if (result) {
@@ -962,6 +1294,7 @@ Item {
 
                     RowLayout {
                         Layout.fillWidth: true
+                        visible: !advancedTab
 
                         Button {
                             text: "Generate"
@@ -992,6 +1325,7 @@ Item {
                                     ? ", showing first 20"
                                     : "") + ")"
                         Layout.fillWidth: true
+                        visible: !advancedTab
 
                         Column {
                             width: parent.width
