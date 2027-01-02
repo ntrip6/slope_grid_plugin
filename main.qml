@@ -729,16 +729,17 @@ Item {
             '  <renderer-v2 type="singleSymbol"><symbols>',
             '    <symbol type="marker" name="0" alpha="1"><layer class="SimpleMarker" enabled="1">',
             '      <prop k="name" v="cross"/>',
-            '      <prop k="color" v="135,135,135,190"/>',
-            '      <prop k="outline_color" v="135,135,135,190"/>',
+            '      <prop k="color" v="72,32,104,255"/>',
+            '      <prop k="outline_color" v="72,32,104,255"/>',
             '      <prop k="outline_width" v="0.25"/>',
             '      <prop k="size" v="2.2"/><prop k="size_unit" v="MM"/>',
             '    </layer></symbol>',
             '  </symbols></renderer-v2>',
             '  <labeling type="simple"><settings>',
-            '    <text-style fieldName="grid_id" isExpression="0" fontSize="7" fontSizeUnit="Point" textColor="119,119,119,255"/>',
+            '    <text-style fieldName="grid_id" isExpression="0" fontSize="7" fontSizeUnit="Point" textColor="48,48,48,255"/>',
             '    <placement placement="0"/>',
-            '    <rendering scaleVisibility="1" scaleMax="100" scaleMin="0" drawLabels="1"/>',
+            // Offset QGIS's 1e-8 scale-comparison tolerance to include 1:500.
+            '    <rendering scaleVisibility="1" scaleMax="500.00000002" scaleMin="0" drawLabels="1"/>',
             '  </settings></labeling>',
             '</qgis>'
         ].join("\n")
@@ -999,6 +1000,28 @@ Item {
         height: Math.min(parent.height - 40, 720)
         x: (parent.width - width) / 2
         y: 20
+
+        header: RowLayout {
+            spacing: 0
+
+            Label {
+                text: pluginDialog.title
+                Layout.fillWidth: true
+                leftPadding: 12
+                font.bold: true
+                elide: Text.ElideRight
+            }
+
+            ToolButton {
+                id: closeDialogButton
+                text: "\u00d7"
+                font.pixelSize: 24
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
+                Accessible.name: "Close Grid Stakeout"
+                onClicked: pluginDialog.close()
+            }
+        }
 
         background: Rectangle {
             color: Theme.mainBackgroundColor

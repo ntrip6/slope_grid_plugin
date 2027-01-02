@@ -19,11 +19,12 @@
    - **Copy CSV** copies them to the clipboard.
 
 Use **Coordinates** to select the DEM and edit point coordinates and maximum extents.
+Use **×** in the dialog header to close it without clearing the current grid.
 The status area shows selection and point-setting progress, baseline measurements,
 and grid width in project CRS units. A successful save or copy resets and closes
 the dialog without clearing the QField selection. Saved GeoPackages include a
 matching `.qml` style file: keep the files together to show 7 pt `grid_id` labels
-when zoomed closer than 1:100.
+at 1:500 or closer.
 
 A selected line uses the endpoints of its first part in digitized order. A
 selected polygon is filled using its rotated bounding rectangle for alignment

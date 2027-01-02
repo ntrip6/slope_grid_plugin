@@ -11,12 +11,15 @@ A QField plugin for generating a regular grid from selected points, a selected l
 
 ## Features
 
-- Use two selected points or a selected line for the baseline, fill a selected polygon, or set baseline points A and B using GNSS, the map, or manual coordinates.
-- Generate a grid perpendicular to the A–B baseline.
+- Define the grid orientation and slope using an A-B baseline. This can be created using one of several methods: 
+  - two selected points or a selected line as the baseline, 
+  - fill a selected polygon (uses polygon's west edge orientation) 
+  - set baseline points A and B using GNSS, the map, or manual coordinates.
+- Generate a grid perpendicular to the A–B baseline. The plugin provides slope distance on one axis (a ramp on A-B)
 - Choose an existing DEM, GNSS, or manual elevation.
 - Calculate the grid extent from the current map view, with manual adjustment available.
 - Preview generated points.
-- Save points or copy them as CSV.
+- Save points to a local Geopackage or copy them as CSV.
 
 ## Install
 
@@ -58,8 +61,8 @@ resets and closes the dialog; the QField selection itself is not cleared.
 
 When no editable Point layer is active, **Save Points** creates a dated
 GeoPackage in the project folder and adds it to the map. A matching `.qml`
-style file labels points using `grid_id` at 7 pt when zoomed closer than
-1:100. Keep the style file alongside the GeoPackage.
+style file labels points using `grid_id` at 7 pt at 1:500 or closer.
+Keep the style file alongside the GeoPackage.
 
 After choosing **Tap Map**, tap the desired location on the map. To cancel the
 pick, reopen the plugin using its toolbar icon.
@@ -91,8 +94,9 @@ limited to 50,000 candidate cells.
 - **GeoPackage export fails:** Check that the project is saved and its folder is writable.
 - **Too many points:** Increase spacing or reduce the grid extent.
 
-## Create the plugin ZIP
+## Create the plugin ZIP (if code changes are made)
 
+If changes are made to a repo clone you must regenerate .Zip file for use in QField.  
 Run from the repository root. The ZIP should contain `main.qml`, `slope_math.js`, `metadata.txt`, and `icon.svg` directly at its root.
 
 **Bash:**
