@@ -1,6 +1,6 @@
 [general]
 name=Grid Stakeout
-description=Generate slope-compensated surface grids from an A-B baseline with DEM/LiDAR, GNSS, or manual Z elevation fallback and auto-GeoPackage export.
-version=0.2.0
+description=Generate slope-compensated grids from selected features or an A-B baseline using DEM, GNSS, or edited endpoint elevations.
+version=0.5.0
 author=Nico Tripcevich
 qfieldMinimumVersion=4.0

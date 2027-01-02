@@ -46,10 +46,10 @@ See the [QField plugin guide](https://docs.qfield.org/how-to/advanced-how-tos/pl
 
 ## Use the plugin
 
-1. Optionally select points, a line, or a polygon in the active layer before opening the plugin. The first two selected points become A and B; for lines or polygons, the first feature is used.
-2. Choose an elevation source: **Existing DEM** or **GNSS Z**. Without two selected points or a selected line or polygon, set **Point A** and **Point B** using GNSS, **Tap Map**, or coordinates on the **Coordinates** tab.
-3. Set **Spacing X** and **Spacing Y**. These use the project CRS units.
-4. For selected points, a line, or a manual A–B baseline, set the extent. **Use A-B Baseline** sets its length; **Fill Map View** sets the extent from the map. You can also edit the maximum values on the **Coordinates** tab. A selected polygon sets the extent automatically.
+1. Select two points, a line, or a polygon in the active layer before opening the plugin. The points become A and B; for lines or polygons, the first feature is used. Alternatively, tap the map to create A->B baseline.
+2. Choose an elevation source: **Existing DEM** or **GNSS Z** for slope distance grid.
+3. Set Grid **Spacing X** and **Spacing Y**. These use the project CRS units.
+4. For selected points, a line, or a manual A–B baseline, set the extent. **Use A-B Baseline** sets grid length; **Fill Map View** sets the extent from the map. You can also edit the maximum values on the **Coordinates** tab. A selected polygon sets the extent automatically.
 5. Tap **Generate**. Distances along A–B use slope distance when both elevations are available, and horizontal distance otherwise.
 6. Review the preview.
 7. Choose **Save Points** to save the grid, or **Copy CSV** to copy the results.
@@ -58,6 +58,14 @@ The status area shows selection and point-setting progress, baseline
 measurements, and grid width in project CRS units. Width is the full-cell extent
 across the grid, which may exceed the polygon itself. A successful save or copy
 resets and closes the dialog; the QField selection itself is not cleared.
+
+An editable active Point layer receives the generated points in its own CRS,
+using the layer's default field values rather than grid IDs. Elevation is stored
+in the geometry only if the layer supports Z; use GeoPackage export to retain
+the grid ID and elevation attributes. If the layer is already being edited,
+save its edits in QField. If a save stops partway through, check the layer and
+its edit buffer before regenerating: some points, including the failed point,
+may already be present.
 
 When no editable Point layer is active, **Save Points** creates a dated
 GeoPackage in the project folder and adds it to the map. A matching `.qml`
@@ -69,30 +77,17 @@ After choosing **Tap Map**, tap the desired location on the map. To cancel the
 pick, reopen the plugin using its toolbar icon.
 Use **Coordinates** to select the DEM and edit point coordinates, endpoint elevations, and maximum extents.
 
-A selected line uses the first and last vertices of its first part, in digitized
-order. A selected polygon uses the westernmost edge of its rotated bounding
-rectangle for alignment, and its extent is calculated automatically. The plugin
-generates a point at the origin of each grid cell intersecting the polygon,
-including cells touching its boundary; the point itself can lie outside the
-polygon or in a hole. Cells wholly inside holes are excluded.
-
-Without a selected polygon, the plugin generates complete grid cells within the
-chosen extent. It limits a generated grid to 500 points; polygon grids are also
-limited to 50,000 candidate cells.
-
-## Elevation notes
-
-- **Existing DEM:** Samples the selected raster at each generated point. If a sample is unavailable, the plugin may use slope interpolation when A and B have elevation values. Editing endpoint elevations changes the baseline slope, not the sampled grid-point elevations.
-- **GNSS Z:** Uses GNSS elevation when available. Use the GNSS button to set points with GNSS elevation, or enter endpoint elevations on **Coordinates** for interpolation.
-- **Selected geometry:** Its endpoints have no GNSS fix. Use DEM or edit endpoint elevations on **Coordinates** for slope calculations; without elevations for both endpoints, the grid uses horizontal distances. Clearing an edited elevation makes it missing; selecting a different baseline resets the overrides.
+Generated grids are limited to 500 points.
 
 ## Troubleshooting
 
-- **Geographic CRS error:** Reproject the project to a projected CRS before generating a grid.
+- **Geographic CRS error:** Reproject the project to a projected CRS (e.g., UTM) before generating a grid.
 - **No DEM elevation:** Check that the raster is loaded and that the grid falls within its coverage.
-- **GNSS elevation missing:** Check that GNSS is active and has a valid altitude fix, use Existing DEM, or enter endpoint elevations on **Coordinates**.
+- **GNSS elevation missing:** Check that GNSS is active and has a valid altitude fix, use Existing DEM, or enter endpoint elevations manually on **Coordinates** tab.
 - **GeoPackage export fails:** Check that the project is saved and its folder is writable.
 - **Too many points:** Increase spacing or reduce the grid extent.
+
+## Pull requests welcome.
 
 ## Create the plugin ZIP (if code changes are made)
 

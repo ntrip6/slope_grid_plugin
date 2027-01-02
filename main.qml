@@ -757,45 +757,71 @@ Item {
     }
 
     function saveToActiveLayer(layer) {
-        if (!layer.startEditing()) {
-            mainWindow.displayToast(
-                "Could not start editing " + layer.name + "."
-            )
-            return false
-        }
-
+        var startedEditing = layer.startEditing()
         var saved = 0
+        var total = computedPoints.length
+        selectionEvaluator.layer = layer
+        selectionEvaluator.expressionText =
+            "with_variable('g', transform(geom_from_wkt(@gridWkt), " +
+            "@project_crs, @layer_crs), " +
+            "CASE WHEN @g IS NULL OR is_empty(@g) THEN NULL " +
+            "ELSE geom_to_wkt(@g, 17) END)"
 
-        for (var i = 0; i < computedPoints.length; i++) {
+        for (var i = 0; i < total; i++) {
             var point = computedPoints[i]
             var wkt = (point.z !== null && !isNaN(Number(point.z)))
                 ? "POINT Z (" + point.x + " " + point.y + " " + point.z + ")"
                 : "POINT (" + point.x + " " + point.y + ")"
 
-            var geometry = GeometryUtils.createGeometryFromWkt(wkt)
+            selectionEvaluator.variables = { gridWkt: wkt }
+            var transformedWkt = selectionEvaluator.evaluate()
+            if (!transformedWkt || String(transformedWkt) === "NULL") {
+                return abortActiveLayerSave(
+                    layer, startedEditing, "Could not transform point " + (i + 1) +
+                    ". " + saved + " of " + total + " points were added."
+                )
+            }
+
+            var geometry = GeometryUtils.createGeometryFromWkt(String(transformedWkt))
             var feature = FeatureUtils.createFeature(layer, geometry)
 
-            if (LayerUtils.addFeature(layer, feature))
-                saved++
-        }
-
-        if (layer.commitChanges()) {
-            mapCanvas.refresh()
-            mainWindow.displayToast(
-                "Saved " + saved + " points to " + layer.name
-            )
-            if (saved !== computedPoints.length) {
-                mainWindow.displayToast("Only some points were saved. Check the layer before retrying.")
-                return false
+            if (!LayerUtils.addFeature(layer, feature)) {
+                return abortActiveLayerSave(
+                    layer, startedEditing, "Could not add point " + (i + 1) +
+                    ". " + saved + " of " + total + " points were added."
+                )
             }
-            return true
-        } else {
-            layer.rollBack()
-            mainWindow.displayToast(
-                "Failed to save features to " + layer.name
-            )
+            saved++
+        }
+        if (startedEditing && !layer.commitChanges()) {
+            computedPoints = []
+            statusText = "Could not commit the grid. Some points may have been saved " +
+                "or remain in the edit buffer. Check the layer before regenerating."
+            mainWindow.displayToast(statusText)
+            mapCanvas.refresh()
             return false
         }
+        mapCanvas.refresh()
+        mainWindow.displayToast(
+            startedEditing
+                ? "Saved " + saved + " points to " + layer.name + "."
+                : "Added " + saved + " points to " + layer.name +
+                  ". Save the layer edits in QField."
+        )
+        return true
+    }
+
+    function abortActiveLayerSave(layer, startedEditing, message) {
+        if (startedEditing && layer.rollBack()) {
+            statusText = message + " Grid edits were rolled back; you can retry."
+        } else {
+            computedPoints = []
+            statusText = message + " Some points may remain in the layer or edit " +
+                "buffer. Check the layer before regenerating."
+        }
+        mainWindow.displayToast(statusText)
+        mapCanvas.refresh()
+        return false
     }
 
     function gridStyleXml() {
@@ -1001,9 +1027,9 @@ Item {
         var isPointLayer =
             layer &&
             layer.type === Qgis.LayerType.Vector &&
-            layer.geometryType === Qgis.GeometryType.Point
+            layer.geometryType() === Qgis.GeometryType.Point
 
-        var saved = isPointLayer && layer.isEditable()
+        var saved = isPointLayer && layer.supportsEditing && !layer.readOnly
             ? saveToActiveLayer(layer) : saveToGeoPackage()
         if (saved === true)
             clearAndClose()
