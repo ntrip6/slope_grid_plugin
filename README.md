@@ -1,6 +1,6 @@
 # Grid Stakeout Plugin for QField
 
-A QField plugin for generating a regular grid from a selected line or polygon, or from a Point A–Point B baseline. It supports elevation from a DEM/LiDAR raster, GNSS, or manually entered values.
+A QField plugin for generating a regular grid from selected points, a selected line or polygon, or a Point A–Point B baseline. It supports elevation from an existing DEM, GNSS, or manually entered values.
 
 ## Requirements
 
@@ -11,9 +11,9 @@ A QField plugin for generating a regular grid from a selected line or polygon, o
 
 ## Features
 
-- Use a selected line for the baseline, fill a selected polygon, or set baseline points A and B using GNSS, the map, or manual coordinates.
+- Use two selected points or a selected line for the baseline, fill a selected polygon, or set baseline points A and B using GNSS, the map, or manual coordinates.
 - Generate a grid perpendicular to the A–B baseline.
-- Choose DEM/LiDAR, GNSS, or manual elevation.
+- Choose an existing DEM, GNSS, or manual elevation.
 - Calculate the grid extent from the current map view, with manual adjustment available.
 - Preview generated points.
 - Save points or copy them as CSV.
@@ -43,20 +43,24 @@ See the [QField plugin guide](https://docs.qfield.org/how-to/advanced-how-tos/pl
 
 ## Use the plugin
 
-1. Optionally select a line or polygon in the active layer before opening the plugin. If multiple features are selected, the first is used.
-2. Choose an elevation source: **DEM / LiDAR**, **GNSS Z**, or **Manual**. Without a selected line or polygon, set **Point A** and **Point B** using GNSS, **Tap Map**, or coordinates on the **Advanced** tab.
+1. Optionally select points, a line, or a polygon in the active layer before opening the plugin. The first two selected points become A and B; for lines or polygons, the first feature is used.
+2. Choose an elevation source: **Existing DEM**, **GNSS Z**, or **Manual Z**. Without two selected points or a selected line or polygon, set **Point A** and **Point B** using GNSS, **Tap Map**, or coordinates on the **Coordinates** tab.
 3. Set **Spacing X** and **Spacing Y**. These use the project CRS units.
-4. For a line or manual A–B baseline, set the extent. Use **Fill Map View** after changing the view, or edit the maximum values on the **Advanced** tab. A selected polygon sets the extent automatically.
+4. For selected points, a line, or a manual A–B baseline, set the extent. Use **Fill Map View** after changing the view, or edit the maximum values on the **Coordinates** tab. A selected polygon sets the extent automatically.
 5. Tap **Generate**. Distances along A–B use slope distance when both elevations are available, and horizontal distance otherwise.
 6. Review the preview.
 7. Choose **Save Points** to save the grid, or **Copy CSV** to copy the results.
+
+The status area shows the active layer's selection count and geometry type,
+along with the baseline azimuth and distances. A successful save or copy resets
+and closes the dialog; the QField selection itself is not cleared.
 
 When no editable Point layer is active, **Save Points** creates a dated
 GeoPackage in the project folder and adds it to the map.
 
 After choosing **Tap Map**, tap the desired location on the map. To cancel the
 pick, reopen the plugin using its toolbar icon.
-Use **Advanced** to select the DEM and edit point coordinates and maximum extents.
+Use **Coordinates** to select the DEM and edit point coordinates and maximum extents.
 
 A selected line uses the first and last vertices of its first part, in digitized
 order. A selected polygon uses the westernmost edge of its rotated bounding
@@ -71,16 +75,16 @@ limited to 50,000 candidate cells.
 
 ## Elevation notes
 
-- **DEM / LiDAR:** Samples the selected raster. If a sample is unavailable, the plugin may use slope interpolation when A and B have elevation values.
+- **Existing DEM:** Samples the selected raster. If a sample is unavailable, the plugin may use slope interpolation when A and B have elevation values.
 - **GNSS Z:** Uses GNSS elevation when available. Use the GNSS button to set points with GNSS elevation.
-- **Manual:** Enter elevation values for A and B; the plugin interpolates between them.
+- **Manual Z:** Enter elevation values for A and B; the plugin interpolates between them.
 - **Selected geometry:** Its endpoints have no GNSS fix. Use DEM or enter manual elevations for slope calculations; without elevations for both endpoints, the grid uses horizontal distances.
 
 ## Troubleshooting
 
 - **Geographic CRS error:** Reproject the project to a projected CRS before generating a grid.
 - **No DEM elevation:** Check that the raster is loaded and that the grid falls within its coverage.
-- **GNSS elevation missing:** Check that GNSS is active and has a valid altitude fix, or use DEM/Manual mode.
+- **GNSS elevation missing:** Check that GNSS is active and has a valid altitude fix, or use Existing DEM/Manual Z mode.
 - **GeoPackage export fails:** Check that the project is saved and its folder is writable.
 - **Too many points:** Increase spacing or reduce the grid extent.
 

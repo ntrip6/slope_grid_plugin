@@ -33,6 +33,7 @@ Item {
     property string selectionKey: ""
     property string selectionError: ""
     property string selectionDescription: ""
+    property string selectionSummary: "Selected: 0 features"
 
     ExpressionEvaluator {
         id: demEvaluator
@@ -152,37 +153,64 @@ Item {
         }
     }
 
+    function selectedGeometryWkt(layer, feature) {
+        selectionEvaluator.layer = layer
+        selectionEvaluator.feature = feature
+        selectionEvaluator.variables = {}
+        selectionEvaluator.expressionText =
+            "CASE WHEN is_valid($geometry) THEN " +
+            "geom_to_wkt(transform($geometry, @layer_crs, @project_crs), 17) " +
+            "ELSE '' END"
+        var wkt = String(selectionEvaluator.evaluate())
+        return wkt === "NULL" ? "" : wkt
+    }
+
     function refreshSelection() {
         var layer = dashBoard ? dashBoard.activeLayer : null
-        var feature = null
+        var features = []
+        var selectedCount = 0
         var geometryType = null
 
         if (layer && layer.type === Qgis.LayerType.Vector) {
             geometryType = layer.geometryType()
-            if (geometryType === Qgis.GeometryType.Line ||
+            if (geometryType === Qgis.GeometryType.Point ||
+                geometryType === Qgis.GeometryType.Line ||
                 geometryType === Qgis.GeometryType.Polygon) {
                 var selectionModel = featureForm ? featureForm.model : null
                 if (selectionModel && selectionModel.selectedLayer === layer &&
                     selectionModel.selectedCount > 0) {
                     var selectedFeatures = selectionModel.selectedFeatures
-                    if (!selectedFeatures || selectedFeatures.length === 0) {
+                    selectedCount = selectionModel.selectedCount
+                    if (!selectedFeatures || selectedFeatures.length !== selectedCount) {
                         setSelectionError("Could not read the selected feature.")
                         return
                     }
-                    feature = selectedFeatures[0]
+                    for (var i = 0; i < Math.min(selectedCount, 2); i++)
+                        features.push(selectedFeatures[i])
                 } else {
                     var layerId = String(layer.id).replace(/'/g, "''")
                     var iterator = LayerUtils.createFeatureIteratorFromExpression(
                         layer, "is_selected('" + layerId + "', $currentfeature)"
                     )
-                    if (iterator.hasNext())
-                        feature = iterator.next()
+                    while (iterator.hasNext()) {
+                        var selectedFeature = iterator.next()
+                        if (selectedCount < 2)
+                            features.push(selectedFeature)
+                        selectedCount++
+                    }
                     iterator.close()
                 }
             }
         }
 
-        if (!feature) {
+        var typeName = geometryType === Qgis.GeometryType.Point ? "point"
+            : geometryType === Qgis.GeometryType.Line ? "line"
+            : geometryType === Qgis.GeometryType.Polygon ? "polygon" : "feature"
+        selectionSummary = "Selected: " + selectedCount + " " + typeName +
+                           (selectedCount === 1 ? "" : "s")
+
+        if (features.length === 0 ||
+            (geometryType === Qgis.GeometryType.Point && features.length < 2)) {
             if (selectionKey !== "" || selectionError !== "") {
                 selectedBaseline = null
                 selectedPolygon = null
@@ -192,6 +220,9 @@ Item {
                 computedPoints = []
                 updateFrameSummary()
             }
+            selectionDescription = selectedCount === 1 &&
+                geometryType === Qgis.GeometryType.Point
+                ? "Select at least two points to use them as A and B." : ""
             return
         }
 
@@ -200,27 +231,39 @@ Item {
             return
         }
 
-        selectionEvaluator.layer = layer
-        selectionEvaluator.feature = feature
-        selectionEvaluator.variables = {}
-        selectionEvaluator.expressionText =
-            "CASE WHEN is_valid($geometry) THEN " +
-            "geom_to_wkt(transform($geometry, @layer_crs, @project_crs), 17) " +
-            "ELSE '' END"
-        var geometryWkt = String(selectionEvaluator.evaluate())
-        if (!geometryWkt || geometryWkt === "NULL") {
+        var geometryWkt = selectedGeometryWkt(layer, features[0])
+        var secondWkt = geometryType === Qgis.GeometryType.Point
+            ? selectedGeometryWkt(layer, features[1]) : ""
+        if (!geometryWkt || (geometryType === Qgis.GeometryType.Point && !secondWkt)) {
             setSelectionError("The selected feature has invalid geometry or cannot be reprojected.")
             return
         }
 
-        var key = String(layer.id) + ":" + String(feature.id) + ":" + geometryWkt
+        var key = String(layer.id) + ":" + String(features[0].id) + ":" + geometryWkt
+        if (geometryType === Qgis.GeometryType.Point)
+            key += ":" + String(features[1].id) + ":" + secondWkt
         if (key === selectionKey && selectionError === "")
             return
 
         var baseline
         var polygon = null
         selectionEvaluator.variables = { geometryWkt: geometryWkt }
-        if (geometryType === Qgis.GeometryType.Line) {
+        if (geometryType === Qgis.GeometryType.Point) {
+            selectionEvaluator.variables = { firstWkt: geometryWkt, secondWkt: secondWkt }
+            selectionEvaluator.expressionText =
+                "with_variable('a', geom_from_wkt(@firstWkt), " +
+                "with_variable('b', geom_from_wkt(@secondWkt), " +
+                "with_variable('p', coalesce(geometry_n(@a, 1), @a), " +
+                "with_variable('q', coalesce(geometry_n(@b, 1), @b), " +
+                "array_to_string(array(x(@p), y(@p), x(@q), y(@q)), '|')))))"
+            var pointCoordinates = selectionNumbers(selectionEvaluator.evaluate(), 4)
+            if (pointCoordinates) {
+                baseline = {
+                    a: { x: pointCoordinates[0], y: pointCoordinates[1] },
+                    b: { x: pointCoordinates[2], y: pointCoordinates[3] }
+                }
+            }
+        } else if (geometryType === Qgis.GeometryType.Line) {
             selectionEvaluator.expressionText =
                 "with_variable('g', geom_from_wkt(@geometryWkt), " +
                 "with_variable('line', coalesce(geometry_n(@g, 1), @g), " +
@@ -262,8 +305,9 @@ Item {
         selectedPolygon = polygon
         selectionKey = key
         selectionError = ""
-        selectionDescription = polygon
-            ? "Selected polygon: " + layer.name + " (rotated bounding box)"
+        selectionDescription = geometryType === Qgis.GeometryType.Point
+            ? "Using the first two selected points as A and B."
+            : polygon ? "Selected polygon: " + layer.name + " (rotated bounding box)"
             : "Selected line: " + layer.name + " (first part, digitized direction)"
         computedPoints = []
         updateFrameSummary()
@@ -337,7 +381,7 @@ Item {
     function applyPoint(target, x, y, gnssZ, fromMapTap) {
         if (fromMapTap && zMode === "gnss") {
             mainWindow.displayToast(
-                "Tap Map has no GNSS Z. Switch to DEM/Manual or use GNSS button."
+                "Tap Map has no GNSS Z. Switch to Existing DEM or Manual Z, or use GNSS."
             )
         }
 
@@ -556,6 +600,37 @@ Item {
         mainWindow.displayToast(
             "Copied " + computedPoints.length + " points as CSV."
         )
+        clearAndClose()
+    }
+
+    function clearAndClose() {
+        pluginDialog.close()
+        pickTarget = ""
+        computedPoints = []
+        lastFrame = null
+        lastError = ""
+        statusText = "Set Point A and Point B to start."
+        selectedBaseline = null
+        selectedPolygon = null
+        selectionKey = ""
+        selectionError = ""
+        selectionDescription = ""
+        selectionSummary = "Selected: 0 features"
+        xAField.text = ""
+        yAField.text = ""
+        zAField.text = ""
+        xBField.text = ""
+        yBField.text = ""
+        zBField.text = ""
+        zASrcLabel.text = ""
+        zBSrcLabel.text = ""
+        spacingXField.text = "20"
+        spacingYField.text = "20"
+        maxXField.text = "100"
+        maxYField.text = "100"
+        zMode = "dem"
+        settingsTabs.currentIndex = 0
+        clipboardHelper.text = ""
     }
 
     function saveToActiveLayer(layer) {
@@ -563,7 +638,7 @@ Item {
             mainWindow.displayToast(
                 "Could not start editing " + layer.name + "."
             )
-            return
+            return false
         }
 
         var saved = 0
@@ -586,11 +661,17 @@ Item {
             mainWindow.displayToast(
                 "Saved " + saved + " points to " + layer.name
             )
+            if (saved !== computedPoints.length) {
+                mainWindow.displayToast("Only some points were saved. Check the layer before retrying.")
+                return false
+            }
+            return true
         } else {
             layer.rollBack()
             mainWindow.displayToast(
                 "Failed to save features to " + layer.name
             )
+            return false
         }
     }
 
@@ -800,6 +881,7 @@ Item {
                 "Layer loaded, but custom styling failed. Check the QField log."
             )
         }
+        return true
     }
 
     function savePoints() {
@@ -814,10 +896,10 @@ Item {
             layer.type === Qgis.LayerType.Vector &&
             layer.geometryType === Qgis.GeometryType.Point
 
-        if (isPointLayer && layer.isEditable())
-            saveToActiveLayer(layer)
-        else
-            saveToGeoPackage()
+        var saved = isPointLayer && layer.isEditable()
+            ? saveToActiveLayer(layer) : saveToGeoPackage()
+        if (saved === true)
+            clearAndClose()
     }
 
     TextEdit {
@@ -904,7 +986,7 @@ Item {
                 Layout.fillWidth: true
 
                 TabButton { text: "Basic" }
-                TabButton { text: "Advanced" }
+                TabButton { text: "Coordinates" }
             }
 
             ScrollView {
@@ -916,13 +998,6 @@ Item {
                     width: pluginDialog.availableWidth
                     spacing: 8
 
-                    Label {
-                        Layout.fillWidth: true
-                        visible: selectionDescription !== ""
-                        text: selectionDescription
-                        wrapMode: Text.WordWrap
-                    }
-
                     GroupBox {
                         title: "Z Elevation Source"
                         Layout.fillWidth: true
@@ -932,12 +1007,12 @@ Item {
                             anchors.fill: parent
                             spacing: 4
 
-                            RowLayout {
+                            Flow {
                                 Layout.fillWidth: true
                                 visible: !advancedTab
 
                                 RadioButton {
-                                    text: "DEM / LiDAR"
+                                    text: "Existing DEM"
                                     checked: zMode === "dem"
                                     onToggled: if (checked) setZMode("dem")
                                 }
@@ -949,7 +1024,7 @@ Item {
                                 }
 
                                 RadioButton {
-                                    text: "Manual"
+                                    text: "Manual Z"
                                     checked: zMode === "manual"
                                     onToggled: if (checked) setZMode("manual")
                                 }
@@ -973,7 +1048,7 @@ Item {
                     }
 
                     GroupBox {
-                        title: "Point A — Origin (0,0) / Top of Left Edge"
+                        title: "Point A — Origin (0,0) / Start of Left Edge"
                         Layout.fillWidth: true
 
                         ColumnLayout {
@@ -1144,15 +1219,6 @@ Item {
                         }
                     }
 
-                    Label {
-                        Layout.fillWidth: true
-                        visible: !advancedTab
-                        wrapMode: Text.WordWrap
-                        text: statusText
-                        font.bold: true
-                        font.pixelSize: 12
-                    }
-
                     GroupBox {
                         title: "Grid Spacing & Extent (Right of A→B)"
                         Layout.fillWidth: true
@@ -1292,32 +1358,6 @@ Item {
                         }
                     }
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        visible: !advancedTab
-
-                        Button {
-                            text: "Generate"
-                            highlighted: computedPoints.length === 0
-                            Layout.fillWidth: true
-                            onClicked: runGenerate()
-                        }
-
-                        Button {
-                            text: "Save Points"
-                            highlighted: computedPoints.length > 0
-                            Layout.fillWidth: true
-                            onClicked: savePoints()
-                        }
-
-                        Button {
-                            text: "Copy CSV"
-                            highlighted: computedPoints.length > 0
-                            Layout.fillWidth: true
-                            onClicked: copyCsvToClipboard()
-                        }
-                    }
-
                     GroupBox {
                         title: "Preview (" + computedPoints.length +
                                " points" +
@@ -1371,9 +1411,75 @@ Item {
                                         color: Theme.secondaryTextColor
                                     }
                                 }
+
                             }
                         }
                     }
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: statusContent.implicitHeight + 16
+                color: "#e5e5e5"
+                radius: 4
+
+                Column {
+                    id: statusContent
+                    x: 8
+                    y: 8
+                    width: parent.width - 16
+                    spacing: 2
+
+                    Label {
+                        width: parent.width
+                        text: selectionSummary
+                        wrapMode: Text.WordWrap
+                        font.bold: true
+                        color: "#202020"
+                    }
+
+                    Label {
+                        width: parent.width
+                        visible: selectionDescription !== ""
+                        text: selectionDescription
+                        wrapMode: Text.WordWrap
+                        color: "#202020"
+                    }
+
+                    Label {
+                        width: parent.width
+                        text: statusText
+                        wrapMode: Text.WordWrap
+                        font.bold: true
+                        color: "#202020"
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                visible: !advancedTab
+
+                Button {
+                    text: "Generate"
+                    highlighted: computedPoints.length === 0
+                    Layout.fillWidth: true
+                    onClicked: runGenerate()
+                }
+
+                Button {
+                    text: "Save Points"
+                    highlighted: computedPoints.length > 0
+                    Layout.fillWidth: true
+                    onClicked: savePoints()
+                }
+
+                Button {
+                    text: "Copy CSV"
+                    highlighted: computedPoints.length > 0
+                    Layout.fillWidth: true
+                    onClicked: copyCsvToClipboard()
                 }
             }
         }
