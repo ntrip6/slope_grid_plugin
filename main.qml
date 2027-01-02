@@ -728,7 +728,7 @@ Item {
             '<qgis version="3.22" labelsEnabled="1" styleCategories="AllStyleCategories">',
             '  <renderer-v2 type="singleSymbol"><symbols>',
             '    <symbol type="marker" name="0" alpha="1"><layer class="SimpleMarker" enabled="1">',
-            '      <prop k="name" v="cross"/>',
+            '      <prop k="name" v="cross2"/>',
             '      <prop k="color" v="72,32,104,255"/>',
             '      <prop k="outline_color" v="72,32,104,255"/>',
             '      <prop k="outline_width" v="0.25"/>',
@@ -736,10 +736,10 @@ Item {
             '    </layer></symbol>',
             '  </symbols></renderer-v2>',
             '  <labeling type="simple"><settings>',
-            '    <text-style fieldName="grid_id" isExpression="0" fontSize="7" fontSizeUnit="Point" textColor="48,48,48,255"/>',
+            '    <text-style fieldName="grid_id" isExpression="0" fontSize="7" fontSizeUnit="Point" fontWeight="' + Font.Bold + '" textColor="72,32,104,255"/>',
             '    <placement placement="0"/>',
-            // Offset QGIS's 1e-8 scale-comparison tolerance to include 1:500.
-            '    <rendering scaleVisibility="1" scaleMax="500.00000002" scaleMin="0" drawLabels="1"/>',
+            // Offset QGIS's 1e-8 scale-comparison tolerance to include 1:1000.
+            '    <rendering scaleVisibility="1" scaleMax="1000.00000002" scaleMin="0" drawLabels="1"/>',
             '  </settings></labeling>',
             '</qgis>'
         ].join("\n")

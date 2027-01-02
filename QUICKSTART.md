@@ -23,8 +23,8 @@ Use **×** in the dialog header to close it without clearing the current grid.
 The status area shows selection and point-setting progress, baseline measurements,
 and grid width in project CRS units. A successful save or copy resets and closes
 the dialog without clearing the QField selection. Saved GeoPackages include a
-matching `.qml` style file: keep the files together to show 7 pt `grid_id` labels
-at 1:500 or closer.
+matching `.qml` style file: keep the files together to show bold, dark-purple
+7 pt `grid_id` labels at 1:1000 or closer, with dark-purple X markers.
 
 A selected line uses the endpoints of its first part in digitized order. A
 selected polygon is filled using its rotated bounding rectangle for alignment

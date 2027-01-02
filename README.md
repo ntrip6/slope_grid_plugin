@@ -61,7 +61,8 @@ resets and closes the dialog; the QField selection itself is not cleared.
 
 When no editable Point layer is active, **Save Points** creates a dated
 GeoPackage in the project folder and adds it to the map. A matching `.qml`
-style file labels points using `grid_id` at 7 pt at 1:500 or closer.
+style file uses dark-purple X markers and bold 7 pt `grid_id` labels at
+1:1000 or closer.
 Keep the style file alongside the GeoPackage.
 
 After choosing **Tap Map**, tap the desired location on the map. To cancel the
