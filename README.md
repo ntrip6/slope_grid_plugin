@@ -1,4 +1,4 @@
-# grid_stakeout_plugin for QField
+# Grid Stakeout Plugin for QField
 
 A QField plugin for generating a regular grid from a Point A–Point B baseline. It supports elevation from a DEM/LiDAR raster, GNSS, or manually entered values.
 
@@ -20,12 +20,26 @@ A QField plugin for generating a regular grid from a Point A–Point B baseline.
 
 ## Install
 
-1. Obtain the plugin ZIP.
-2. In QField, open the plugin manager and install/import the ZIP.
-3. Enable the plugin and grant its requested permissions.
-4. Open a project using a projected CRS and tap the plugin icon.
-
-QField’s plugin-manager options can vary by version. See the [QField plugin guide](https://docs.qfield.org/how-to/advanced-how-tos/plugins/) for the current workflow.
+<table>
+  <tr>
+    <th>Install steps</th>
+    <th> </th>
+  </tr>
+  <tr>
+    <td>
+      <ol>
+        <li>Obtain the plugin ZIP.</li>
+        <li>In QField, open the plugin manager and install/import the ZIP.</li> 
+        <li>Enable the plugin and grant its requested permissions.</li>
+        <li>Open a project using a projected CRS and tap the plugin icon.</li>
+      </ol>
+    </td>
+    <td>
+      <img src="qr-grid-stakeout-url.jpg" width="100" height="100" alt="QR code for the GitHub repository">
+    </td>
+  </tr>
+</table>
+See the [QField plugin guide](https://docs.qfield.org/how-to/advanced-how-tos/plugins/) for more details.
 
 ## Use the plugin
 

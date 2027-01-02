@@ -17,7 +17,7 @@ Item {
     property var dashBoard: iface.findItemByObjectName("dashBoard")
 
     property string pickTarget: ""
-    property bool coordinatesExpanded: false
+    property bool detailsExpanded: false
     property var computedPoints: []
     property var lastFrame: null
     property string lastError: ""
@@ -554,12 +554,15 @@ Item {
             var target = pickTarget
 
             pickTarget = ""
-            pluginDialog.open()
             applyPoint(target, mapPoint.x, mapPoint.y, null, true)
 
             mainWindow.displayToast(
                 "Picked Point " + target + " from map."
             )
+
+            Qt.callLater(function() {
+                pluginDialog.open()
+            })
         }
     }
 
@@ -636,12 +639,20 @@ Item {
                                     checked: zMode === "manual"
                                     onToggled: if (checked) zMode = "manual"
                                 }
+
+                                Button {
+                                    text: detailsExpanded
+                                        ? "Hide details"
+                                        : "Show details"
+                                    onClicked:
+                                        detailsExpanded = !detailsExpanded
+                                }
                             }
 
                             ComboBox {
                                 id: demCombo
                                 Layout.fillWidth: true
-                                visible: zMode === "dem"
+                                visible: zMode === "dem" && detailsExpanded
                                 model: rasterLayerNames.length > 0
                                     ? rasterLayerNames
                                     : ["(No raster layers)"]
@@ -649,14 +660,6 @@ Item {
                                 onActivated: selectedDemName = currentText
                             }
                         }
-                    }
-
-                    ToolButton {
-                        Layout.fillWidth: true
-                        text: (coordinatesExpanded ? "▾" : "▸") +
-                              " Coordinates (A and B)"
-                        onClicked:
-                            coordinatesExpanded = !coordinatesExpanded
                     }
 
                     GroupBox {
@@ -710,7 +713,7 @@ Item {
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                visible: coordinatesExpanded
+                                visible: detailsExpanded
 
                                 TextField {
                                     id: xAField
@@ -787,7 +790,7 @@ Item {
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                visible: coordinatesExpanded
+                                visible: detailsExpanded
 
                                 TextField {
                                     id: xBField
@@ -857,6 +860,7 @@ Item {
 
                             RowLayout {
                                 Layout.fillWidth: true
+                                visible: detailsExpanded
 
                                 Label {
                                     text: "Max X:"
